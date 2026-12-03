@@ -187,8 +187,8 @@ function summary(p) {
 const STEPS = [
   {
     label: '사업 심사 승인 (모의 가치평가)',
-    needs: (p) => p.review?.status === 'RECEIVED',
-    hint: '사장님이 사업 심사를 신청해야 합니다.',
+    needs: (p) => ['RECEIVED', 'UNDER_REVIEW'].includes(p.review?.status),
+    hint: '사장님이 사업 심사를 신청해야 합니다. (보완 요청 중이면 보완 자료를 제출해야 합니다.)',
     run(p) {
       Object.assign(p.review, {
         status: 'APPROVED',
@@ -443,6 +443,7 @@ export const sim = {
       ready,
       hint: s && !ready ? s.hint : null,
       canRejectReport: p.step === 9 && p.reports.at(-1)?.status === 'SUBMITTED',
+      canRequestSupplement: p.step === 0 && ['RECEIVED', 'UNDER_REVIEW'].includes(p.review?.status),
     };
   },
   next() {
@@ -451,6 +452,18 @@ export const sim = {
     if (!s || (s.needs && !s.needs(p))) return false;
     s.run(p);
     p.step += 1;
+    save();
+    return true;
+  },
+  requestSupplement() {
+    const p = db.projects[0];
+    if (!p || p.step !== 0 || !['RECEIVED', 'UNDER_REVIEW'].includes(p.review?.status)) return false;
+    Object.assign(p.review, {
+      status: 'SUPPLEMENT_REQUIRED',
+      reason: '사업계획서의 자금 사용 내역이 구체적이지 않습니다. 세부 산출 근거가 담긴 자료를 보완해 제출해 주세요.',
+      decidedAt: now(),
+    });
+    p.status = 'SUPPLEMENT_REQUIRED';
     save();
     return true;
   },
@@ -557,13 +570,13 @@ const ROUTES = [
   }],
   ['POST', /^\/issuer\/projects\/([\w-]+)\/documents$/, (m, b) => {
     const p = findProject(m[1]);
-    if (p.status !== 'DRAFT') throw err(409, 'DOCUMENT_LOCKED', '심사 신청 이후에는 서류를 변경할 수 없습니다.');
+    if (p.status !== 'DRAFT' && p.review?.status !== 'SUPPLEMENT_REQUIRED') throw err(409, 'DOCUMENT_LOCKED', '심사 신청 이후에는 서류를 변경할 수 없습니다. (증권사가 보완을 요청한 경우에만 추가할 수 있습니다.)');
     const f = b?.file;
     if (!f || !b.documentType) throw err(400, 'BAD_REQUEST', '파일과 서류 유형을 선택해 주세요.');
     const ext = f.name.split('.').pop().toLowerCase();
     if (!ALLOWED_EXT.includes(ext)) throw err(422, 'FILE_TYPE', `허용 형식: ${ALLOWED_EXT.join(', ')}`);
     if (f.size > MAX_BYTES) throw err(422, 'FILE_SIZE', '파일은 10MB 이하여야 합니다.');
-    const doc = { documentId: nextId('doc'), fileId: nextId('file'), versionId: latest(p).versionId, documentType: b.documentType, fileName: f.name, size: f.size };
+    const doc = { documentId: nextId('doc'), fileId: nextId('file'), versionId: latest(p).versionId, documentType: b.documentType, fileName: f.name, size: f.size, uploadedAt: now() };
     p.documents.push(doc);
     save();
     return { documentId: doc.documentId, fileId: doc.fileId, versionId: doc.versionId };
@@ -582,13 +595,30 @@ const ROUTES = [
     save();
     return { reviewId: p.review.reviewId, status: 'RECEIVED', submittedAt: p.review.submittedAt };
   }],
+  ['POST', /^\/issuer\/projects\/([\w-]+)\/review-supplements$/, (m, b) => {
+    const p = findProject(m[1]);
+    const r = p.review;
+    if (!r || r.status !== 'SUPPLEMENT_REQUIRED') throw err(409, 'NOT_SUPPLEMENT', '보완 요청 상태에서만 보완 자료를 제출할 수 있습니다.');
+    if (b?.reviewId !== r.reviewId) throw err(400, 'VALIDATION', '심사 번호(reviewId)가 올바르지 않습니다.');
+    if (!Array.isArray(b?.documentIds) || !b.documentIds.length) throw err(400, 'VALIDATION', 'documentIds 는 1건 이상의 배열이어야 합니다.');
+    const picked = b.documentIds.map((id) => p.documents.find((d) => d.documentId === id));
+    if (picked.some((d) => !d)) throw err(422, 'VALIDATION', '이 사업에 속하지 않은 서류가 포함되어 있습니다.');
+    // 보완 요청 이후에 새로 첨부한 서류가 1건 이상 있어야 한다
+    if (!picked.some((d) => d.uploadedAt && d.uploadedAt > r.decidedAt)) throw err(422, 'NO_NEW_DOCUMENT', '보완 요청 이후에 새로 첨부한 서류가 필요합니다.');
+    r.status = 'UNDER_REVIEW';
+    r.supplementedAt = now();
+    r.reason = null;
+    p.status = 'UNDER_REVIEW';
+    save();
+    return { reviewId: r.reviewId, status: r.status };
+  }],
   ['GET', /^\/issuer\/projects\/([\w-]+)\/review$/, (m) => {
     const p = findProject(m[1]);
     const r = p.review;
     if (!r) throw err(404, 'NOT_READY', '심사를 신청하지 않았습니다.');
     const open = r.status === 'APPROVED' || r.status === 'REJECTED';
     return {
-      reviewId: r.reviewId, status: r.status, reason: r.reason ?? null,
+      reviewId: r.reviewId, status: r.status, reason: r.reason ?? null, decidedAt: r.decidedAt ?? null,
       valuationAmount: open ? r.valuationAmount ?? null : null,
       rationale: open ? r.rationale ?? null : null,
       approvedAmount: open ? r.approvedAmount ?? null : null,

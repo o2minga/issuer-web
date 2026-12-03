@@ -1,6 +1,6 @@
-import { api, session } from './api.js?v=s28';
+import { api, session } from './api.js?v=s29';
 import { CONFIG } from './config.js';
-import { sim, resetDemo, removeProject } from './mock.js?v=s28';
+import { sim, resetDemo, removeProject } from './mock.js?v=s29';
 import { esc, won, qty, dt, day, group, isDigits, rateToPct, pctToRate, isPct, toIsoKst } from './util.js';
 
 const app = document.getElementById('app');
@@ -196,7 +196,8 @@ function simPanel() {
       <div class="progress"><i style="width:${pct}%"></i></div>
       <button class="btn primary" data-act="sim-next" ${s.ready ? '' : 'disabled'}>증권사 처리 진행</button>
       ${s.hint ? `<small>⏳ ${esc(s.hint)}</small>` : ''}
-      ${s.canRejectReport ? '<button class="btn" data-act="sim-reject">실적 반려로 진행 (예외 시나리오)</button>' : ''}`;
+      ${s.canRejectReport ? '<button class="btn" data-act="sim-reject">실적 반려로 진행 (예외 시나리오)</button>' : ''}
+      ${s.canRequestSupplement ? '<button class="btn" data-act="sim-supplement">보완 요청으로 진행 (예외 시나리오)</button>' : ''}`;
   }
   return `<aside class="sim ${state.simMin ? 'min' : ''}" aria-label="증권사 시뮬레이터">
     <div class="sim-head" data-act="sim-toggle"><b>증권사 웹 시뮬레이터 (데모)</b><span>${state.simMin ? '▲' : '▼'}</span></div>
@@ -650,6 +651,7 @@ const actions = {
     route();
   },
   'sim-reject'() { sim.rejectReport(); toast('증권사가 실적을 반려했습니다.'); route(); },
+  'sim-supplement'() { sim.requestSupplement(); toast('증권사가 보완 자료를 요청했습니다.'); route(); },
   'sim-reset'() { resetAll(true); },
   'sim-clear'() { resetAll(false); },
   'sim-toggle'() { state.simMin = !state.simMin; document.querySelector('.sim')?.classList.toggle('min', state.simMin); document.querySelector('.sim-head span').textContent = state.simMin ? '▲' : '▼'; },
@@ -658,6 +660,19 @@ const actions = {
     await locked(btn, async () => {
       await api.post(`/issuer/projects/${btn.dataset.pid}/review-requests`, { documentIds: (btn.dataset.docs || '').split(',').filter(Boolean) });
       toast('사업 심사를 신청했습니다.', 'ok');
+      await route();
+    });
+  },
+  // CEO-032 보완 자료 제출: 보완 요청 이후 새로 첨부한 서류의 ID 를 보낸다
+  async 'supplement-submit'(btn) {
+    const documentIds = (btn.dataset.docs || '').split(',').filter(Boolean);
+    if (!documentIds.length) {
+      toast('보완 요청 이후에 새로 첨부한 서류가 필요합니다.', 'error');
+      return;
+    }
+    await locked(btn, async () => {
+      await api.post(`/issuer/projects/${btn.dataset.pid}/review-supplements`, { reviewId: btn.dataset.review, documentIds });
+      toast('보완 자료를 제출했습니다. 증권사가 다시 검토합니다.', 'ok');
       await route();
     });
   },
@@ -1613,7 +1628,8 @@ async function tabOverview({ pid, p, sid }) {
   const submit = draft
     ? `<div class="check" style="margin-top:18px"><div style="flex:1"><b>사업 심사 신청</b><div class="muted" style="font-size:.88rem">필수 서류(${ready ? '모두 첨부됨' : '사업계획서·투자계획서'})를 갖추면 신청할 수 있습니다. 신청하면 제출 버전이 고정됩니다.</div></div>
         <button class="btn primary" data-act="review-request" data-pid="${pid}" data-docs="${esc(p.documents.map((d) => d.documentId).join(','))}" ${ready ? '' : 'disabled'}>심사 신청</button></div>`
-    : `<div class="callout">심사를 신청했습니다. ${esc(dt(v.submittedAt))}</div>`;
+    : `<div class="callout">심사를 신청했습니다. ${esc(dt(v.submittedAt))}</div>`
+      + (rev?.status === 'SUPPLEMENT_REQUIRED' ? `<div class="callout warn" style="margin-top:10px"><b>증권사가 보완 자료를 요청했습니다.</b><br>사유 확인과 자료 제출은 <a href="#/projects/${pid}/review">심사 탭</a>에서 진행해 주세요.</div>` : '');
 
   return `
     <section class="card"><div class="card-head"><h2>진행 현황</h2></div>${stepper}</section>
@@ -1632,11 +1648,12 @@ async function tabOverview({ pid, p, sid }) {
     </div>`;
 }
 
-async function tabReview({ pid }) {
+async function tabReview({ pid, p }) {
   const r = await tryGet(`/issuer/projects/${pid}/review`);
   if (r.missing) return `<div class="card">${empty('심사를 신청하지 않았습니다', '개요·서류 탭에서 증빙을 첨부한 뒤 심사를 신청해 주세요.')}<div class="right"><a class="btn primary" href="#/projects/${pid}/overview">개요로 이동</a></div></div>`;
   const d = r.data;
-  return `<section class="card"><div class="card-head"><h2>심사·가치평가 결과</h2>${badge('review', d.status)}</div>
+  const supplement = d.status === 'SUPPLEMENT_REQUIRED' ? supplementCard(pid, p, d) : '';
+  return supplement + `<section class="card"${supplement ? ' style="margin-top:16px"' : ''}><div class="card-head"><h2>심사·가치평가 결과</h2>${badge('review', d.status)}</div>
     ${['RECEIVED', 'UNDER_REVIEW', 'SUBMITTED'].includes(d.status) ? '<div class="callout">증권사가 심사하고 있습니다. 결과가 확정되면 이곳에 공개됩니다.</div>' : ''}
     ${d.status === 'REJECTED' ? `<div class="callout red"><b>반려 사유</b><br>${esc(d.reason ?? '-')}</div>` : ''}
     ${d.status === 'SUPPLEMENT_REQUIRED' ? `<div class="callout warn"><b>보완 요청</b><br>${esc(d.reason ?? '증권사가 보완 자료를 요청했습니다.')}</div>` : ''}
@@ -1646,6 +1663,27 @@ async function tabReview({ pid }) {
       ['승인 금액', won(d.approvedAmount), 'num'],
     ])}
     <div class="hint muted" style="font-size:.82rem;margin-top:8px">공개 확정된 결과만 표시됩니다. 내부 평가와 직원 메모는 제공되지 않습니다.</div></section>`;
+}
+
+/* CEO-032: 보완 요청 상태에서 서류를 추가 첨부하고 제출한다 */
+function supplementCard(pid, p, d) {
+  const since = d.decidedAt ?? '';
+  const fresh = p.documents.filter((x) => x.uploadedAt && x.uploadedAt > since);
+  const rows = p.documents.map((x) => {
+    const isNew = fresh.includes(x);
+    return `<tr><td>${esc(DOC_TYPES[x.documentType] ?? x.documentType)}</td><td>${esc(x.fileName ?? '-')}</td><td class="num">${x.size ? (x.size / 1024).toFixed(1) + ' KB' : '-'}</td><td>${isNew ? '<span class="badge blue">보완 제출분</span>' : '<span class="badge gray">기존</span>'}</td></tr>`;
+  }).join('');
+  return `<section class="card"><div class="card-head"><h2>보완 자료 제출</h2><span class="badge warn">보완 요청</span></div>
+    <div class="callout warn"><b>보완 요청 사유</b><br>${esc(d.reason ?? '증권사가 보완 자료를 요청했습니다.')}</div>
+    <table class="table" style="margin-top:12px"><thead><tr><th>유형</th><th>파일명</th><th class="num">크기</th><th>구분</th></tr></thead><tbody>${rows}</tbody></table>
+    <form data-form="upload" data-path="/issuer/projects/${pid}/documents" class="row" style="margin-top:14px;align-items:flex-start" novalidate>
+      <select name="documentType" style="width:160px">${Object.entries(DOC_TYPES).map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select>
+      <div style="flex:1;min-width:200px"><input type="file" name="file" accept=".pdf,.png,.jpg,.jpeg,.xlsx,.docx"><div class="err" data-err="file"></div></div>
+      <button class="btn" type="submit">첨부</button>
+    </form>
+    <div class="check" style="margin-top:18px"><div style="flex:1"><b>보완 자료 제출</b><div class="muted" style="font-size:.88rem">${fresh.length ? `새로 첨부한 서류 ${fresh.length}건을 제출합니다.` : '보완 요청 이후 새로 첨부한 서류가 있어야 제출할 수 있습니다.'}</div></div>
+      <button class="btn primary" data-act="supplement-submit" data-pid="${pid}" data-review="${esc(d.reviewId)}" data-docs="${esc(fresh.map((x) => x.documentId).join(','))}" ${fresh.length ? '' : 'disabled'}>보완 자료 제출</button></div>
+  </section>`;
 }
 
 const TERM_LABELS = { fundingTerms: '모집 조건', useTerms: '자금 사용', reportingTerms: '보고 조건', businessPeriod: '사업 기간', profitShareTerms: '이익 배분', extinctionTerms: '소멸 조건' };

@@ -1,6 +1,6 @@
 import { CONFIG } from './config.js';
 import { ApiError, fromResponse } from './errors.js';
-import { mockHandle } from './mock.js?v=s28';
+import { mockHandle } from './mock.js?v=s29';
 
 const TOKEN_KEY = 'issuer.session';
 
