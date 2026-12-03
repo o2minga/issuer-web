@@ -762,6 +762,7 @@ const actions = {
   },
   'events-prev'() { state.eventPage = Math.max(0, state.eventPage - 1); route(); },
   'events-next'() { state.eventPage += 1; route(); },
+  'trade-range'(btn) { state.tradeRange = btn.dataset.r; route(); },
 };
 
 document.addEventListener('click', (e) => {
@@ -1768,6 +1769,22 @@ async function tabOffering({ pid, sid }) {
   ${trendCard(tr.data)}`;
 }
 
+/* CEO-020: 체결 수량과 권리이전 확정 수량 비교(구간 선택) */
+function tradeCompare(t, range) {
+  const seg = [['all', '전체'], ['30d', '최근 30일'], ['7d', '최근 7일']]
+    .map(([v, n]) => `<button class="btn sm${v === range ? ' primary' : ''}" data-act="trade-range" data-r="${v}">${n}</button>`).join('');
+  const head = `<div class="card-head"><h2>체결·권리이전 확정 비교</h2><span class="row">${seg}</span></div>`;
+  if (!t) return `<section class="card" style="margin-top:16px">${head}${empty('집계 전입니다', '거래가 체결되면 표시됩니다.')}</section>`;
+  const tq = BigInt(t.tradedQuantity ?? 0), cq = BigInt(t.confirmedQuantity ?? 0);
+  const gap = tq - cq;
+  const state_ = tq === 0n ? ['거래 없음', 'gray'] : gap === 0n ? ['모두 확정', 'ok'] : gap > 0n ? ['확정 대기 있음', 'warn'] : ['확인 필요', 'red'];
+  const pct = tq === 0n ? 0 : Math.min(100, Number((cq * 100n) / tq));
+  return `<section class="card" style="margin-top:16px">${head}
+    <div class="metrics">${metric('체결 건수', `${esc(t.tradeCount)}건`)}${metric('체결 수량', qty(t.tradedQuantity))}${metric('권리이전 확정 수량', qty(t.confirmedQuantity))}${metric('미확정 수량', qty(String(gap > 0n ? gap : 0n)))}</div>
+    <div style="display:flex;align-items:center;gap:10px;margin-top:12px"><span class="badge ${state_[1]}">${state_[0]}</span><div style="flex:1;height:8px;border-radius:4px;background:#e5e7eb;overflow:hidden"><i style="display:block;height:100%;width:${pct}%;background:var(--blue)"></i></div><b>${pct}%</b></div>
+    <div class="hint muted" style="font-size:.82rem;margin-top:8px">체결은 매매가 맞춰진 수량, 권리이전 확정은 원장에 실제로 반영된 수량입니다. 두 값이 같아야 종료 절차를 진행할 수 있습니다.</div></section>`;
+}
+
 /* CEO-013: 시간대별 누적 청약 추이(개인별 데이터 없음) */
 function trendCard(raw) {
   const items = Array.isArray(raw) ? raw : raw?.items ?? [];
@@ -1814,7 +1831,14 @@ async function tabIssuance({ pid, sid }) {
 async function tabTrading({ sid }) {
   if (!sid) return waiting('증권');
   const pageNo = state.eventPage;
-  const [s, ev] = await Promise.all([api.get(`/issuer/securities/${sid}/summary`), api.get(`/issuer/securities/${sid}/rights-events?page=${pageNo}&size=10`)]);
+  const range = state.tradeRange ?? 'all';
+  const days = { '7d': 7, '30d': 30 }[range];
+  const ts = days ? `?from=${encodeURIComponent(new Date(Date.now() - days * 86400e3).toISOString())}` : '';
+  const [s, ev, tsum] = await Promise.all([
+    api.get(`/issuer/securities/${sid}/summary`),
+    api.get(`/issuer/securities/${sid}/rights-events?page=${pageNo}&size=10`),
+    tryGet(`/issuer/securities/${sid}/trading-summary${ts}`),
+  ]);
   const EV = { MINT: '최초 발행', TRANSFER: '권리 이전', BURN: '권리 소멸' };
   return `
   <div class="callout">개별 권리자와 계좌, 주소 정보는 제공되지 않습니다. 집계된 결과만 확인할 수 있습니다.</div>
@@ -1829,9 +1853,10 @@ async function tabTrading({ sid }) {
       <div class="metrics">${metric('권리이전 확정 건수', `${esc(s.confirmedTransferCount)}건`)}${metric('권리이전 확정 수량', qty(s.confirmedTransferQuantity))}</div>
       <div class="hint muted" style="font-size:.82rem;margin-top:12px">체결과 권리이전 확정은 따로 집계합니다. 누적 거래량이며 순보유량이 아닙니다.</div></section>
   </div>
+  ${tradeCompare(tsum.data, range)}
   <section class="card" style="margin-top:16px"><div class="card-head"><h2>권리 변동 이력</h2></div>
     ${ev.items.length ? `<table class="table"><thead><tr><th>유형</th><th class="num">수량</th><th>확정 시각</th></tr></thead><tbody>${ev.items.map((e) => `<tr><td>${esc(EV[e.type] ?? e.type)}</td><td class="num">${qty(e.quantity)}</td><td>${dt(e.confirmedAt)}</td></tr>`).join('')}</tbody></table>
-      <div class="row" style="justify-content:space-between;margin-top:12px"><span class="muted">총 ${esc(ev.totalCount)}건</span><span class="row"><button class="btn sm" data-act="events-prev" ${pageNo === 0 ? 'disabled' : ''}>이전</button><button class="btn sm" data-act="events-next" ${(pageNo + 1) * 10 >= ev.total ? 'disabled' : ''}>다음</button></span></div>`
+      <div class="row" style="justify-content:space-between;margin-top:12px"><span class="muted">총 ${esc(ev.totalCount)}건</span><span class="row"><button class="btn sm" data-act="events-prev" ${pageNo === 0 ? 'disabled' : ''}>이전</button><button class="btn sm" data-act="events-next" ${(pageNo + 1) * 10 >= ev.totalCount ? 'disabled' : ''}>다음</button></span></div>`
       : empty('이력이 없습니다', '발행과 거래가 확정되면 표시됩니다.')}</section>`;
 }
 

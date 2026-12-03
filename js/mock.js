@@ -729,6 +729,25 @@ const ROUTES = [
     return p.payout;
   }],
   ['GET', /^\/issuer\/securities\/([\w-]+)\/summary$/, (m) => summary(findProject(m[1]))],
+  // CEO-020: 매매 체결과 실제 권리 이전 확정 수량을 비교. from/to/eventType 으로 구간·유형을 좁힌다
+  ['GET', /^\/issuer\/securities\/([\w-]+)\/trading-summary$/, (m, b, q) => {
+    const p = findProject(m[1]);
+    if (!p.security) throw notReady('증권');
+    if (q.eventType && !['MINT', 'TRANSFER', 'BURN'].includes(q.eventType)) throw err(400, 'COMMON-001', 'eventType 은 MINT, TRANSFER, BURN 중 하나여야 합니다.');
+    const from = q.from ? new Date(q.from) : null;
+    const to = q.to ? new Date(q.to) : null;
+    if ((from && isNaN(from)) || (to && isNaN(to)) || (from && to && from > to)) throw err(400, 'COMMON-001', 'from/to 기간이 올바르지 않습니다.');
+    // 체결은 유통 거래(권리 이전)만 해당한다. 권리 이전 확정은 확정된 TRANSFER 이력 기준
+    const ev = (p.traded ? p.rightsEvents : []).filter((x) => x.type === 'TRANSFER'
+      && (!from || new Date(x.confirmedAt) >= from) && (!to || new Date(x.confirmedAt) <= to));
+    const include = !q.eventType || q.eventType === 'TRANSFER';
+    const sum = ev.reduce((a, x) => a + BigInt(x.quantity), 0n);
+    return {
+      tradeCount: include ? ev.length : 0,
+      tradedQuantity: include ? String(sum) : '0',
+      confirmedQuantity: include ? String(sum) : '0',
+    };
+  }],
   ['GET', /^\/issuer\/securities\/([\w-]+)\/rights-events(\?.*)?$/, (m, b, q) => {
     const p = findProject(m[1]);
     if (!p.security) throw notReady('권리 변동');
