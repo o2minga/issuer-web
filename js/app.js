@@ -4,7 +4,7 @@ import { sim, resetDemo, removeProject } from './mock.js?v=s29';
 import { esc, won, qty, dt, day, group, isDigits, rateToPct, pctToRate, isPct, toIsoKst } from './util.js';
 
 const app = document.getElementById('app');
-const state = { company: null, simMin: false, eventPage: 0 };
+const state = { company: null, me: null, simMin: false, eventPage: 0 };
 
 /* ---------- 공통 ---------- */
 const ST = {
@@ -44,6 +44,7 @@ function fail(e) {
   if (e?.status === 401 && location.hash !== '#/login') {
     session.clear();
     state.company = null;
+    state.me = null;
     sessionStorage.setItem('issuer.next', location.hash);
     toast('로그인이 만료되었습니다. 다시 로그인해 주세요.', 'error');
     location.hash = '#/login';
@@ -226,6 +227,18 @@ async function route() {
     return;
   }
   try {
+    // 세션 시작 시 현재 사용자(권한·상태)를 서버 기준으로 다시 확인한다. 401 은 fail() 이 로그인으로 보낸다
+    if (!state.me) {
+      try { state.me = await api.get('/issuer/auth/me'); } catch (e) {
+        if (e.status === 403) { // 비활성·권한 없는 계정: 세션을 끊고 안내한다
+          session.clear();
+          toast('이용할 수 없는 계정입니다. 담당자에게 문의해 주세요.', 'error');
+          location.hash = '#/login';
+          return;
+        }
+        throw e;
+      }
+    }
     if (!state.company) state.company = await api.get('/issuer/me/company');
     // 사이드바 사업 선택 목록: 새로고침·직접 진입 시에도 항상 채워 둔다
     if (!state.projects) state.projects = (await api.get('/issuer/projects?page=0&size=20')).items;
@@ -479,6 +492,7 @@ const forms = {
       const r = await api.post('/issuer/auth/login', { loginId, password });
       session.set({ accessToken: r.accessToken, expiresAt: r.expiresAt });
       state.company = null;
+      state.me = null;
       const next = sessionStorage.getItem('issuer.next');
       sessionStorage.removeItem('issuer.next');
       go(next && !next.startsWith('#/login') ? next : '#/');
@@ -622,6 +636,7 @@ const actions = {
     });
     session.clear();
     state.company = null;
+    state.me = null;
     location.hash = '#/welcome';
   },
   scroll(el) {

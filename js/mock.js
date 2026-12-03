@@ -517,6 +517,12 @@ const ROUTES = [
     return { accessToken, expiresAt };
   }, true],
   ['POST', /^\/issuer\/auth\/logout$/, () => { db.session = null; save(); return null; }],
+  // CEO-029: 토큰의 sub 로 사용자를 다시 조회해 현재 값을 돌려준다
+  ['GET', /^\/issuer\/auth\/me$/, () => {
+    const u = db.user;
+    if (u.status && u.status !== 'ACTIVE') throw new ApiError(403, 'COMMON-003', '이용할 수 없는 계정입니다.');
+    return { userId: u.userId ?? 'a3f1c2d4-5e6b-4c7d-8e9f-0a1b2c3d4e5f', role: u.role ?? 'ISSUER', status: u.status ?? 'ACTIVE' };
+  }],
   ['GET', /^\/issuer\/me\/company$/, () => db.company],
 
   ['POST', /^\/issuer\/projects$/, (m, b) => {
