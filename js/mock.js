@@ -1,7 +1,11 @@
 import { ApiError } from './errors.js';
 
-const KEY = 'issuer.demo.db.v2';
+const KEY = 'issuer.demo.db.v3';
 const B = BigInt;
+const uuid = () => crypto.randomUUID();
+const SAMPLE_ID = '5b0c7a52-8d1e-4f3a-9c6b-2a7d41e0b101';
+const SAMPLE_VERSION_ID = '5b0c7a52-8d1e-4f3a-9c6b-2a7d41e0b102';
+const COMPANY_ID = '5b0c7a52-8d1e-4f3a-9c6b-2a7d41e0b100';
 const now = () => new Date().toISOString();
 const plusDays = (n) => new Date(Date.now() + n * 86400000).toISOString();
 
@@ -10,9 +14,9 @@ const sampleProject = () => {
   const end = new Date(start);
   end.setMonth(end.getMonth() + 18);
   return {
-    projectId: '1', name: 'WattON Biz 1.0', status: 'DRAFT', createdAt: now(),
+    projectId: SAMPLE_ID, name: 'WattON Biz 1.0', status: 'DRAFT', createdAt: now(),
     versions: [{
-      versionId: '1', version: 1,
+      versionId: SAMPLE_VERSION_ID, version: 1,
       name: 'WattON Biz 1.0',
       description: 'AI 전력 사용 패턴 분석 기술을 보유한 WattON의 소상공인용 전력관리기기 생산·판매 사업입니다. 시제품과 성능 검증을 완료했으며 외주 생산 자금을 모집합니다.',
       totalCost: '400000000', targetAmount: '100000000',
@@ -30,9 +34,10 @@ const sampleProject = () => {
 const seed = (withSample = true) => ({
   seq: { project: withSample ? 1 : 0, version: withSample ? 1 : 0, file: 0, doc: 0, report: 0 },
   user: { loginId: 'ceo01', password: 'demo1234' },
-  company: { companyId: '1', name: '(주)와튼온', registrationStatus: 'APPROVED', reason: null },
+  company: { companyId: COMPANY_ID, name: '(주)와튼온', registrationStatus: 'APPROVED', reason: null },
   session: null,
   projects: withSample ? [sampleProject()] : [],
+  idem: {},
 });
 
 let db = load();
@@ -62,8 +67,15 @@ export function removeProject(id) {
   return db.projects.length < before;
 }
 
-const err = (status, code, message) => new ApiError(status, code, message);
-const nextId = (k) => String(++db.seq[k]);
+/* 04_ERROR_CODE 기준: 입력 형식 400 COMMON-001, 인증 AUTH-00x, 권한 403 COMMON-003, 없음 404 COMMON-004,
+   상태·버전 충돌 409 COMMON-005, 멱등 키 본문 충돌 409 COMMON-006, 업무 조건 미충족 422 COMMON-007 */
+const FORMAT_CODES = new Set(['BAD_REQUEST', 'VALIDATION', 'FILE_TYPE', 'FILE_SIZE']);
+const CODE_BY_STATUS = { 401: 'AUTH-003', 403: 'COMMON-003', 404: 'COMMON-004', 409: 'COMMON-005', 422: 'COMMON-007' };
+const err = (status, code, message) => {
+  if (FORMAT_CODES.has(code)) return new ApiError(400, 'COMMON-001', message);
+  return new ApiError(status, CODE_BY_STATUS[status] ?? code, message);
+};
+const nextId = () => uuid();
 
 const REQUIRED_DOCS = ['BUSINESS_PLAN', 'INVESTMENT_PLAN'];
 const ALLOWED_EXT = ['pdf', 'png', 'jpg', 'jpeg', 'xlsx', 'docx'];
@@ -94,13 +106,13 @@ const holdings = () => ({ A: 2250n, B: 2650n, C: 2650n, D: 2450n });
 function distribution(p) {
   const r = p.round;
   if (!r) return null;
-  const counted = p.reports.filter((x) => x.status === 'SUBMITTED' || x.status === 'CONFIRMED').pop();
+  const counted = p.reports.filter((x) => x.status === 'SUBMITTED' || x.status === 'UNDER_REVIEW' || x.status === 'APPROVED').pop();
   const profit = counted ? B(counted.actualRevenue) - B(counted.actualCost) : null;
   const fund = profit == null ? null : profit > 0n ? profit : 0n;
   const investorPlanned = fund == null ? null : (fund * 4n) / 10n;
   const companyPlanned = fund == null ? null : fund - investorPlanned;
   const c = r.confirmed;
-  const paid = r.status === 'PAID' && c ? c.investorTotal : '0';
+  const paid = r.status === 'COMPLETED' && c ? c.investorTotal : '0';
   return {
     roundId: r.roundId,
     recordAt: r.recordAt,
@@ -114,14 +126,15 @@ function distribution(p) {
     companyConfirmedAmount: c ? c.companyAmount : null,
     confirmedAt: c ? c.confirmedAt : null,
     paidAmount: paid,
-    paidAt: r.paidAt ?? (r.status === 'PAID' && c ? c.confirmedAt : null),
+    paidAt: r.paidAt ?? (r.status === 'COMPLETED' && c ? c.confirmedAt : null),
     unpaidAmount: c ? String(B(c.investorTotal) - B(paid)) : null,
     status: r.status,
+    version: r.version ?? 1,
   };
 }
 
 function confirmDistribution(p) {
-  const rep = p.reports.filter((x) => x.status === 'CONFIRMED').pop();
+  const rep = p.reports.filter((x) => x.status === 'APPROVED').pop();
   const profit = B(rep.actualRevenue) - B(rep.actualCost);
   const fund = profit > 0n ? profit : 0n;
   const h = holdings();
@@ -136,8 +149,8 @@ function confirmDistribution(p) {
   p.round.status = 'CONFIRMED';
   // 투자자 분배금이 0원이면 지급 요청을 만들지 않고 정상 완료로 처리한다(종료 절차를 막지 않음)
   if (investorTotal === 0n) {
-    p.round.status = 'PAID';
-    p.paymentRequest = { requestId: '0', status: 'NOT_REQUIRED' };
+    p.round.status = 'COMPLETED';
+    p.paymentRequest = { requestId: null, status: 'NOT_REQUIRED' };
   }
 }
 
@@ -145,7 +158,7 @@ function summary(p) {
   const sec = p.security;
   if (!sec) throw notReady('증권');
   const issued = !!p.issuance;
-  const closed = p.closure?.closureStatus === 'CLOSED';
+  const closed = p.closure?.status === 'COMPLETED';
   const traded = p.traded;
   return {
     issuedQuantity: issued ? '10000' : '0',
@@ -161,10 +174,10 @@ function summary(p) {
     confirmedTransferCount: traded ? 3 : 0,
     confirmedTransferQuantity: traded ? '300' : '0',
     lifecycleStatus: sec.status,
-    reconciliationStatus: closed ? 'MATCHED' : issued ? 'MATCHED' : 'NONE',
+    reconciliationStatus: closed ? 'APPLIED' : issued ? 'APPLIED' : 'NONE',
     bookQuantity: issued && !closed ? '10000' : '0',
     ledgerQuantity: issued && !closed ? '10000' : '0',
-    reconciledAt: closed ? p.closure?.closedAt ?? null : p.issuance?.issuedAt ?? null,
+    reconciledAt: closed ? p.closure?.reconciledAt ?? null : p.issuance?.issuedAt ?? null,
     institutionScope: '우리투자증권 (단일 계좌관리기관)',
     tradingStatus: sec.tradingStatus,
   };
@@ -174,7 +187,7 @@ function summary(p) {
 const STEPS = [
   {
     label: '사업 심사 승인 (모의 가치평가)',
-    needs: (p) => p.review?.status === 'SUBMITTED',
+    needs: (p) => p.review?.status === 'RECEIVED',
     hint: '사장님이 사업 심사를 신청해야 합니다.',
     run(p) {
       Object.assign(p.review, {
@@ -188,23 +201,23 @@ const STEPS = [
     },
   },
   {
-    label: '발행 신청 접수',
+    label: '발행 신청 승인',
     needs: (p) => p.application?.status === 'SUBMITTED',
     hint: '사장님이 발행 신청을 해야 합니다.',
     run(p) {
-      p.application.status = 'RECEIVED';
+      p.application.status = 'APPROVED';
       p.application.receivedAt = now();
     },
   },
   {
     label: '투자계약안 제시',
-    needs: (p) => p.application?.status === 'RECEIVED',
-    hint: '발행 신청이 접수되어야 합니다.',
+    needs: (p) => p.application?.status === 'APPROVED',
+    hint: '발행 신청이 승인되어야 합니다.',
     run(p) {
       p.contract = {
-        contractVersionId: '1',
+        contractId: uuid(),
         version: 1,
-        status: 'OFFERED',
+        status: 'PROPOSED',
         consent: null,
         terms: {
           fundingTerms: '모집액 1억 원, 좌당 10,000원, 10,000좌 전량 성립 시에만 발행',
@@ -222,14 +235,14 @@ const STEPS = [
     needs: (p) => !!p.contract?.consent,
     hint: '사장님이 계약 체결에 동의해야 합니다.',
     run(p) {
-      p.contract.status = 'CONCLUDED';
+      p.contract.status = 'ACCEPTED';
       p.contract.concludedAt = now();
     },
   },
   {
     label: '증권·공모 생성 및 청약 개시',
     run(p) {
-      p.security = { securityId: p.projectId, name: `${p.name} 투자계약증권`, status: 'PREPARING', tradingStatus: 'NOT_TRADABLE' };
+      p.security = { securityId: p.projectId, name: `${p.name} 투자계약증권`, status: 'PREPARING', tradingStatus: 'NOT_OPEN' };
       p.offering = {
         offeringId: p.projectId,
         offeringStatus: 'OPEN',
@@ -244,16 +257,16 @@ const STEPS = [
   {
     label: '청약 마감 · 모집 판정 · 배정',
     run(p) {
-      p.offering.offeringStatus = 'SUCCEEDED';
+      p.offering.offeringStatus = 'ALLOCATED';
       p.offering.subscription = { validQuantity: '12000', validAmount: '120000000', participantCount: 4, competitionRate: '1.2', achievementRate: '1.2' };
-      p.offering.allocation = { decision: 'SUCCEEDED', validQuantity: '12000', allocatedQuantity: '10000', allocatedAmount: '100000000' };
+      p.offering.allocation = { status: 'CONFIRMED', validQuantity: '12000', allocatedQuantity: '10000', allocatedAmount: '100000000' };
     },
   },
   {
     label: '납입 정산 · 토큰 발행 · 조달금 지급',
     run(p) {
       const total = B(latest(p).totalCost);
-      p.issuance = { manifestQuantity: '10000', registrationStatus: 'APPROVED', bookStatus: 'RECORDED', reconciliationStatus: 'MATCHED', issuanceStatus: 'ISSUED', issuedAt: now() };
+      p.issuance = { manifestQuantity: '10000', registrationStatus: 'APPROVED', bookStatus: 'RECORDED', reconciliationStatus: 'APPLIED', issuanceStatus: 'COMPLETED', issuedAt: now() };
       p.payout = {
         raisedAmount: '100000000',
         issueFee: '2000000',
@@ -264,7 +277,8 @@ const STEPS = [
         ownContribution: String(total - 98000000n),
       };
       p.security.status = 'ISSUED';
-      p.security.tradingStatus = 'TRADABLE';
+      p.security.tradingStatus = 'OPEN';
+      p.offering.offeringStatus = 'COMPLETED';
       p.rightsEvents = [{ type: 'MINT', quantity: '10000', confirmedAt: now() }];
     },
   },
@@ -278,7 +292,7 @@ const STEPS = [
   {
     label: '이익 분배 회차 등록',
     run(p) {
-      p.round = { roundId: p.projectId, roundNo: 1, periodStart: p.issuance.issuedAt, periodEnd: plusDays(30), recordAt: plusDays(30), status: 'DRAFT', confirmed: null };
+      p.round = { roundId: p.projectId, roundNo: 1, periodStart: p.issuance.issuedAt, periodEnd: plusDays(30), recordAt: plusDays(30), status: 'PENDING', version: 1, confirmed: null };
     },
   },
   {
@@ -287,7 +301,7 @@ const STEPS = [
     hint: '사장님이 실적을 최종 제출해야 합니다.',
     run(p) {
       const rep = p.reports.at(-1);
-      rep.status = 'CONFIRMED';
+      rep.status = 'APPROVED';
       rep.confirmedProfit = String(B(rep.actualRevenue) - B(rep.actualCost));
       rep.reason = null;
     },
@@ -301,7 +315,7 @@ const STEPS = [
     needs: (p) => !!p.paymentRequest || p.round?.confirmed?.investorTotal === '0',
     hint: '발행인이 분배금 지급을 요청해야 합니다. (확정 분배금이 0원이면 요청 없이 진행됩니다.)',
     run(p) {
-      p.round.status = 'PAID';
+      p.round.status = 'COMPLETED';
       if (p.paymentRequest?.status !== 'NOT_REQUIRED') p.round.paidAt = now();
     },
   },
@@ -309,15 +323,15 @@ const STEPS = [
     label: '사업 종료 대기 (거래 중단)',
     run(p) {
       p.security.status = 'CLOSING';
-      p.security.tradingStatus = 'NOT_TRADABLE';
-      p.closure = { closureStatus: 'CLOSING', extinguishedQuantity: '0', remainingQuantity: '10000', reconciliationStatus: 'PENDING', closedAt: null };
+      p.security.tradingStatus = 'CLOSED';
+      p.closure = { status: 'PREPARING', extinguishedQuantity: '0', outstandingQuantity: '10000', reconciliationStatus: 'PENDING', reconciledAt: null };
     },
   },
   {
     label: '권리 소멸 · 종료 확정',
     run(p) {
-      p.security.status = 'CLOSED';
-      p.closure = { closureStatus: 'CLOSED', extinguishedQuantity: '10000', remainingQuantity: '0', reconciliationStatus: 'MATCHED', closedAt: now() };
+      p.security.status = 'EXTINGUISHED';
+      p.closure = { status: 'COMPLETED', extinguishedQuantity: '10000', outstandingQuantity: '0', reconciliationStatus: 'APPLIED', reconciledAt: now() };
     },
   },
 ];
@@ -327,7 +341,7 @@ const STEPS = [
    기존 저장 데이터가 아직 시작 전(step 0, 심사 신청 전)일 때만 한 번 적용하고, 그 외 사업은 건드리지 않는다. */
 function applyDemoStage5() {
   if (db.demoStage5v2) return;
-  const p = db.projects.find((x) => x.projectId === '1');
+  const p = db.projects.find((x) => x.projectId === SAMPLE_ID);
   if (!p) return;
   db.demoStage5v2 = true;
   if (p.step !== 0) { save(); return; }
@@ -340,12 +354,12 @@ function applyDemoStage5() {
   const at = (d) => new Date(t0 + d * 86400000).toISOString();
   p.status = 'SUBMITTED';
   v.submittedAt = v.submittedAt || at(0);
-  if (!p.review || p.review.status !== 'SUBMITTED') p.review = { reviewId: '1', status: 'SUBMITTED', submittedAt: at(0) };
+  if (!p.review || p.review.status !== 'RECEIVED') p.review = { reviewId: uuid(), status: 'RECEIVED', submittedAt: at(0) };
   STEPS[0].run(p); p.step = 1; p.review.decidedAt = at(3);
-  p.application = { applicationId: '1', status: 'SUBMITTED', submittedAt: at(5), receivedAt: null };
+  p.application = { applicationId: uuid(), status: 'SUBMITTED', submittedAt: at(5), receivedAt: null };
   STEPS[1].run(p); p.step = 2; p.application.receivedAt = at(6);
   STEPS[2].run(p); p.step = 3;
-  p.contract.consent = { consentId: '1', consentedAt: at(8) };
+  p.contract.consent = { consentId: uuid(), consentedAt: at(8) };
   STEPS[3].run(p); p.step = 4; p.contract.concludedAt = at(9);
   STEPS[4].run(p); p.step = 5; p.offering.openAt = at(10); p.offering.closeAt = at(17);
   STEPS[5].run(p); p.step = 6;
@@ -373,7 +387,7 @@ function applyFullDemo() {
       totalCost: '400000000', targetAmount: '100000000', expectedRevenue: '600000000', expectedCost: '400000000',
       startAt: start, endAt: end, fundUsePlan: '외주 생산 및 초도 양산 비용', minSuccessRate: '1', profitShareRate: '0.4', submittedAt: T(3),
     }],
-    documents: [], review: { reviewId: projectId, status: 'SUBMITTED', submittedAt: T(3) }, application: null, contract: null,
+    documents: [], review: { reviewId: projectId, status: 'RECEIVED', submittedAt: T(3) }, application: null, contract: null,
     security: null, offering: null, issuance: null, payout: null, traded: false,
     rightsEvents: [], round: null, reports: [], paymentRequest: null, closure: null, step: 0,
   };
@@ -385,8 +399,8 @@ function applyFullDemo() {
   run(0); p.review.decidedAt = T(10);
   p.application = { applicationId: projectId, status: 'SUBMITTED', submittedAt: T(14), receivedAt: null };
   run(1); p.application.receivedAt = T(16);
-  run(2); p.contract.contractVersionId = projectId;
-  p.contract.consent = { consentId: projectId, consentedAt: T(20) };
+  run(2); p.contract.contractId = projectId;
+  p.contract.consent = { consentId: uuid(), consentedAt: T(20) };
   run(3); p.contract.concludedAt = T(21);
   run(4); p.offering.openAt = T(24); p.offering.closeAt = T(38);
   run(5);
@@ -407,10 +421,10 @@ function applyFullDemo() {
   });
   run(9);
   run(10); p.round.confirmed.confirmedAt = T(430);
-  p.paymentRequest = { requestId: '1', status: 'REQUESTED' };
+  p.paymentRequest = { requestId: uuid(), status: 'REQUESTED' };
   run(11); p.round.paidAt = T(435);
   run(12);
-  run(13); p.closure.closedAt = T(540);
+  run(13); p.closure.reconciledAt = T(540);
   save();
 }
 
@@ -455,7 +469,7 @@ export const sim = {
 const page = (items, q) => {
   const size = Math.min(Number(q.size) || 20, 100);
   const pg = Math.max(Number(q.page) || 0, 0);
-  return { items: items.slice(pg * size, pg * size + size), total: items.length };
+  return { items: items.slice(pg * size, pg * size + size), page: pg, size, totalCount: items.length };
 };
 
 const parseQuery = (path) => {
@@ -479,9 +493,9 @@ const reportView = (r) => ({
 
 const ROUTES = [
   ['POST', /^\/issuer\/auth\/login$/, (m, b) => {
-    if (!b?.loginId || !b?.password) throw err(400, 'BAD_REQUEST', '아이디와 비밀번호를 입력해 주세요.');
+    if (!b?.loginId || !b?.password) throw new ApiError(400, 'COMMON-001', '아이디와 비밀번호를 입력해 주세요.');
     if (b.loginId !== db.user.loginId || b.password !== db.user.password) {
-      throw err(401, 'UNAUTHORIZED', '아이디 또는 비밀번호가 올바르지 않습니다.');
+      throw new ApiError(401, 'AUTH-001', '아이디 또는 비밀번호가 올바르지 않습니다.');
     }
     const accessToken = 'demo.' + Math.random().toString(36).slice(2);
     const expiresAt = new Date(Date.now() + 30 * 60000).toISOString();
@@ -494,17 +508,26 @@ const ROUTES = [
 
   ['POST', /^\/issuer\/projects$/, (m, b) => {
     if (db.company.registrationStatus !== 'APPROVED') throw err(403, 'COMPANY_NOT_APPROVED', '승인된 기업만 사업을 등록할 수 있습니다.');
-    const need = ['name', 'description', 'totalCost', 'targetAmount', 'expectedRevenue', 'expectedCost', 'startAt', 'endAt', 'fundUsePlan', 'minSuccessRate', 'profitShareRate'];
-    for (const k of need) if (b[k] == null || b[k] === '') throw err(422, 'VALIDATION', `필수 값이 비어 있습니다: ${k}`);
-    for (const k of ['totalCost', 'targetAmount', 'expectedRevenue', 'expectedCost']) {
-      if (!/^\d+$/.test(String(b[k]))) throw err(422, 'VALIDATION', `${k} 는 원 단위 정수여야 합니다.`);
+    // 명세 필수: companyId, name, summary, fundingPurpose, businessCost
+    for (const k of ['companyId', 'name', 'summary', 'fundingPurpose', 'businessCost']) if (b?.[k] == null || b[k] === '') throw err(400, 'VALIDATION', `필수 값이 비어 있습니다: ${k}`);
+    if (b.companyId !== db.company.companyId) throw err(403, 'COMPANY_MISMATCH', '소속 기업의 사업만 등록할 수 있습니다.');
+    // 화면에서 함께 받는 공모 조건 입력(명세 외 확장 필드)
+    const extra = ['targetAmount', 'expectedRevenue', 'expectedCost', 'startAt', 'endAt', 'minSuccessRate', 'profitShareRate'];
+    for (const k of extra) if (b[k] == null || b[k] === '') throw err(400, 'VALIDATION', `필수 값이 비어 있습니다: ${k}`);
+    for (const k of ['businessCost', 'targetAmount', 'expectedRevenue', 'expectedCost']) {
+      if (!/^\d+$/.test(String(b[k]))) throw err(400, 'VALIDATION', `${k} 는 원 단위 정수여야 합니다.`);
     }
-    if (B(b.targetAmount) > B(b.totalCost)) throw err(422, 'VALIDATION', '목표 조달금액은 총사업비를 넘을 수 없습니다.');
+    if (B(b.targetAmount) > B(b.businessCost)) throw err(422, 'VALIDATION', '목표 조달금액은 총사업비를 넘을 수 없습니다.');
     const projectId = nextId('project');
     const versionId = nextId('version');
+    const version = {
+      versionId, version: 1, name: b.name, description: b.summary, totalCost: String(b.businessCost), fundUsePlan: b.fundingPurpose,
+      targetAmount: b.targetAmount, expectedRevenue: b.expectedRevenue, expectedCost: b.expectedCost, startAt: b.startAt, endAt: b.endAt,
+      minSuccessRate: b.minSuccessRate, profitShareRate: b.profitShareRate, submittedAt: null,
+    };
     db.projects.push({
       projectId, name: b.name, status: 'DRAFT', createdAt: now(),
-      versions: [{ versionId, version: 1, ...b, submittedAt: null }],
+      versions: [version],
       documents: [], review: null, application: null, contract: null,
       security: null, offering: null, issuance: null, payout: null, traded: false,
       rightsEvents: [], round: null, reports: [], paymentRequest: null, closure: null, step: 0,
@@ -522,7 +545,7 @@ const ROUTES = [
     if (q.status) items = items.filter((x) => x.reviewStatus === q.status);
     return page(items, q);
   }],
-  ['GET', /^\/issuer\/projects\/(\d+)$/, (m) => {
+  ['GET', /^\/issuer\/projects\/([\w-]+)$/, (m) => {
     const p = findProject(m[1]);
     return {
       project: { projectId: p.projectId, name: p.name, status: p.status, createdAt: p.createdAt },
@@ -532,7 +555,7 @@ const ROUTES = [
       lifecycleStatus: p.security?.status ?? null,
     };
   }],
-  ['POST', /^\/issuer\/projects\/(\d+)\/documents$/, (m, b) => {
+  ['POST', /^\/issuer\/projects\/([\w-]+)\/documents$/, (m, b) => {
     const p = findProject(m[1]);
     if (p.status !== 'DRAFT') throw err(409, 'DOCUMENT_LOCKED', '심사 신청 이후에는 서류를 변경할 수 없습니다.');
     const f = b?.file;
@@ -545,19 +568,21 @@ const ROUTES = [
     save();
     return { documentId: doc.documentId, fileId: doc.fileId, versionId: doc.versionId };
   }],
-  ['POST', /^\/issuer\/projects\/(\d+)\/review-requests$/, (m, b) => {
+  ['POST', /^\/issuer\/projects\/([\w-]+)\/review-requests$/, (m, b) => {
     const p = findProject(m[1]);
     if (p.review) throw err(409, 'REVIEW_DUPLICATED', '이미 심사를 신청했습니다.');
-    if (String(b?.versionId) !== latest(p).versionId) throw err(422, 'VALIDATION', '제출할 버전이 올바르지 않습니다.');
-    const missing = REQUIRED_DOCS.filter((t) => !p.documents.some((d) => d.documentType === t));
+    if (!Array.isArray(b?.documentIds) || !b.documentIds.length) throw err(400, 'VALIDATION', 'documentIds 는 1건 이상의 배열이어야 합니다.');
+    const picked = b.documentIds.map((id) => p.documents.find((d) => d.documentId === id));
+    if (picked.some((d) => !d)) throw err(422, 'VALIDATION', '이 사업에 속하지 않은 서류가 포함되어 있습니다.');
+    const missing = REQUIRED_DOCS.filter((t) => !picked.some((d) => d.documentType === t));
     if (missing.length) throw err(422, 'REQUIRED_DOCUMENTS', `필수 서류가 없습니다: ${missing.join(', ')}`);
     p.status = 'SUBMITTED';
     latest(p).submittedAt = now();
-    p.review = { reviewId: '1', status: 'SUBMITTED', submittedAt: now() };
+    p.review = { reviewId: uuid(), status: 'RECEIVED', submittedAt: now() };
     save();
-    return { reviewId: p.review.reviewId, status: 'SUBMITTED', submittedAt: p.review.submittedAt };
+    return { reviewId: p.review.reviewId, status: 'RECEIVED', submittedAt: p.review.submittedAt };
   }],
-  ['GET', /^\/issuer\/projects\/(\d+)\/review$/, (m) => {
+  ['GET', /^\/issuer\/projects\/([\w-]+)\/review$/, (m) => {
     const p = findProject(m[1]);
     const r = p.review;
     if (!r) throw err(404, 'NOT_READY', '심사를 신청하지 않았습니다.');
@@ -569,91 +594,93 @@ const ROUTES = [
       approvedAmount: open ? r.approvedAmount ?? null : null,
     };
   }],
-  ['POST', /^\/issuer\/projects\/(\d+)\/issuance-applications$/, (m, b) => {
+  ['POST', /^\/issuer\/projects\/([\w-]+)\/issuance-applications$/, (m, b) => {
     const p = findProject(m[1]);
     if (p.review?.status !== 'APPROVED') throw err(409, 'REVIEW_NOT_APPROVED', '승인된 사업만 발행을 신청할 수 있습니다.');
     if (String(b?.reviewId) !== p.review.reviewId) throw err(422, 'VALIDATION', '승인된 심사 번호가 아닙니다.');
-    if (p.application) return { applicationId: p.application.applicationId, status: p.application.status };
-    p.application = { applicationId: '1', status: 'SUBMITTED', submittedAt: now(), receivedAt: null };
+    if (!/^[1-9]\d*$/.test(String(b?.desiredQuantity)) || !/^[1-9]\d*$/.test(String(b?.desiredUnitPrice))) throw err(400, 'VALIDATION', '희망 수량과 희망 단가는 양의 정수여야 합니다.');
+    if (p.application) throw err(409, 'APPLICATION_DUPLICATED', '이미 발행을 신청했습니다.');
+    p.application = { applicationId: uuid(), status: 'SUBMITTED', submittedAt: now(), receivedAt: null, desiredQuantity: String(b.desiredQuantity), desiredUnitPrice: String(b.desiredUnitPrice) };
     save();
-    return { applicationId: '1', status: 'SUBMITTED' };
+    return { applicationId: p.application.applicationId, status: 'SUBMITTED' };
   }],
-  ['GET', /^\/issuer\/projects\/(\d+)\/issuance-applications$/, (m) => {
+  ['GET', /^\/issuer\/projects\/([\w-]+)\/issuance-applications$/, (m) => {
     const p = findProject(m[1]);
     if (!p.application) return { issuanceApplication: null };
     const a = p.application;
     return {
       issuanceApplication: {
-        applicationId: a.applicationId, status: a.status, submittedAt: a.submittedAt,
-        contractAvailable: p.contract?.status === 'OFFERED' || p.contract?.status === 'CONCLUDED',
+        applicationId: a.applicationId, status: a.status, submittedAt: a.submittedAt, desiredQuantity: a.desiredQuantity ?? null, desiredUnitPrice: a.desiredUnitPrice ?? null,
+        contractAvailable: p.contract?.status === 'PROPOSED' || p.contract?.status === 'ACCEPTED',
         projectDetail: { project: { projectId: p.projectId, name: p.name }, submittedVersion: latest(p), documents: p.documents, security: p.security, lifecycleStatus: p.security?.status ?? null },
         projectReviewDetail: { reviewId: p.review.reviewId, status: p.review.status, projectVersion: latest(p), documents: p.documents },
       },
     };
   }],
-  ['GET', /^\/issuer\/issuance-applications\/(\d+)\/contract$/, (m) => {
+  ['GET', /^\/issuer\/issuance-applications\/([\w-]+)\/contract$/, (m) => {
     const p = db.projects.find((x) => x.application?.applicationId === m[1]);
     if (!p) throw err(404, 'NOT_FOUND', '신청을 찾을 수 없습니다.');
     const c = p.contract;
-    if (!c || (c.status !== 'OFFERED' && c.status !== 'CONCLUDED')) throw err(404, 'CONTRACT_NOT_AVAILABLE', '공개된 계약안이 없습니다.');
-    return { contractVersionId: c.contractVersionId, version: c.version, terms: c.terms, status: c.status };
+    if (!c || (c.status !== 'PROPOSED' && c.status !== 'ACCEPTED')) throw err(404, 'CONTRACT_NOT_AVAILABLE', '공개된 계약안이 없습니다.');
+    return { contractId: c.contractId, version: c.version, terms: c.terms, status: c.status, acceptedAt: c.consent?.consentedAt ?? null };
   }],
-  ['POST', /^\/issuer\/contracts\/(\d+)\/consents$/, (m, b) => {
-    const p = db.projects.find((x) => x.contract?.contractVersionId === m[1]);
+  ['POST', /^\/issuer\/contracts\/([\w-]+)\/consents$/, (m, b) => {
+    const p = db.projects.find((x) => x.contract?.contractId === m[1]);
     if (!p) throw err(404, 'NOT_FOUND', '계약을 찾을 수 없습니다.');
-    if (b?.accepted !== true) throw err(422, 'VALIDATION', '동의 값이 올바르지 않습니다.');
-    if (p.contract.consent) throw err(409, 'ALREADY_CONSENTED', '이미 동의했습니다.');
-    if (p.contract.status !== 'OFFERED') throw err(409, 'CONTRACT_STATE', '동의할 수 없는 계약 상태입니다.');
-    p.contract.consent = { consentId: '1', consentedAt: now() };
+    if (b?.version == null || b.version === '') throw err(400, 'VALIDATION', '동의할 계약 버전(version)이 필요합니다.');
+    if (String(b.version) !== String(p.contract.version)) throw err(409, 'CONTRACT_VERSION', '계약 버전이 바뀌었습니다. 화면을 새로고침해 최신 계약안을 확인해 주세요.');
+    if (p.contract.consent) throw err(409, 'ALREADY_CONSENTED', '이미 동의한 계약입니다.');
+    if (p.contract.status !== 'PROPOSED') throw err(409, 'CONTRACT_STATE', '동의할 수 없는 계약 상태입니다.');
+    p.contract.consent = { consentId: uuid(), consentedAt: now() };
     save();
-    return { consentId: '1', contractVersionId: m[1], status: 'OFFERED', consentedAt: p.contract.consent.consentedAt };
+    return { contractId: m[1], version: p.contract.version, terms: p.contract.terms, status: 'PROPOSED', acceptedAt: p.contract.consent.consentedAt };
   }],
 
-  ['GET', /^\/issuer\/projects\/(\d+)\/offering$/, (m) => {
+  ['GET', /^\/issuer\/projects\/([\w-]+)\/offering$/, (m) => {
     const o = findProject(m[1]).offering;
     if (!o) throw notReady('공모');
     return { offeringId: o.offeringId, termsVersion: o.termsVersion ?? '1', terms: o.terms, offeringStatus: o.offeringStatus, openAt: o.openAt, closeAt: o.closeAt };
   }],
-  ['GET', /^\/issuer\/offerings\/(\d+)\/subscription-summary$/, (m) => {
+  ['GET', /^\/issuer\/offerings\/([\w-]+)\/subscription-summary$/, (m) => {
     const o = findProject(m[1]).offering;
     if (!o) throw notReady('청약');
     return o.subscription;
   }],
-  ['GET', /^\/issuer\/offerings\/(\d+)\/allocation-summary$/, (m) => {
+  ['GET', /^\/issuer\/offerings\/([\w-]+)\/allocation-summary$/, (m) => {
     const o = findProject(m[1]).offering;
     if (!o?.allocation) throw notReady('모집 판정');
     return o.allocation;
   }],
-  ['GET', /^\/issuer\/projects\/(\d+)\/issuance$/, (m) => {
+  ['GET', /^\/issuer\/projects\/([\w-]+)\/issuance$/, (m) => {
     const p = findProject(m[1]);
     if (!p.issuance) throw notReady('발행');
     const { issuedAt, ...rest } = p.issuance;
     return rest;
   }],
-  ['GET', /^\/issuer\/projects\/(\d+)\/funding-payout$/, (m) => {
+  ['GET', /^\/issuer\/projects\/([\w-]+)\/funding-payout$/, (m) => {
     const p = findProject(m[1]);
     if (!p.payout) throw notReady('조달금 지급');
     return p.payout;
   }],
-  ['GET', /^\/issuer\/securities\/(\d+)\/summary$/, (m) => summary(findProject(m[1]))],
-  ['GET', /^\/issuer\/securities\/(\d+)\/rights-events(\?.*)?$/, (m, b, q) => {
+  ['GET', /^\/issuer\/securities\/([\w-]+)\/summary$/, (m) => summary(findProject(m[1]))],
+  ['GET', /^\/issuer\/securities\/([\w-]+)\/rights-events(\?.*)?$/, (m, b, q) => {
     const p = findProject(m[1]);
     if (!p.security) throw notReady('권리 변동');
     let items = [...p.rightsEvents];
-    if (p.closure?.closureStatus === 'CLOSED') items.push({ type: 'BURN', quantity: '10000', confirmedAt: p.closure.closedAt });
+    if (p.closure?.status === 'COMPLETED') items.push({ type: 'BURN', quantity: '10000', confirmedAt: p.closure.reconciledAt });
     if (q.type) items = items.filter((x) => x.type === q.type);
     return page(items, q);
   }],
 
-  ['GET', /^\/issuer\/securities\/(\d+)\/reporting-rounds$/, (m) => {
+  ['GET', /^\/issuer\/securities\/([\w-]+)\/reporting-rounds$/, (m) => {
     const r = findProject(m[1]).round;
     return { items: r ? [{ roundId: r.roundId, roundNo: r.roundNo, periodStart: r.periodStart, periodEnd: r.periodEnd, status: r.status }] : [] };
   }],
-  ['POST', /^\/issuer\/distribution-rounds\/(\d+)\/performance-reports$/, (m, b) => {
+  ['POST', /^\/issuer\/distribution-rounds\/([\w-]+)\/performance-reports$/, (m, b) => {
     const p = findProject(m[1]);
     if (!p.round) throw err(404, 'NOT_FOUND', '분배 회차가 없습니다.');
-    if (p.reports.some((x) => x.status === 'CONFIRMED')) throw err(409, 'REPORT_CONFIRMED', '확정된 실적은 수정할 수 없습니다.');
-    if (p.reports.some((x) => x.status === 'SUBMITTED')) throw err(409, 'REPORT_PENDING', '검토 중인 실적이 있습니다.');
+    if (p.reports.some((x) => x.status === 'APPROVED')) throw err(409, 'REPORT_CONFIRMED', '확정된 실적은 수정할 수 없습니다.');
+    if (p.reports.some((x) => x.status === 'SUBMITTED' || x.status === 'UNDER_REVIEW')) throw err(409, 'REPORT_PENDING', '검토 중인 실적이 있습니다.');
     if (!/^\d+$/.test(String(b?.actualRevenue)) || !/^\d+$/.test(String(b?.actualCost))) throw err(422, 'VALIDATION', '매출과 비용은 원 단위 정수여야 합니다.');
     if (!b?.progress) throw err(422, 'VALIDATION', '사업 진행 현황을 입력해 주세요.');
     const prevDraft = p.reports.find((x) => x.status === 'DRAFT');
@@ -663,7 +690,7 @@ const ROUTES = [
     save();
     return { reportId: r.reportId, version: r.version, status: 'DRAFT' };
   }],
-  ['POST', /^\/issuer\/performance-reports\/(\d+)\/documents$/, (m, b) => {
+  ['POST', /^\/issuer\/performance-reports\/([\w-]+)\/documents$/, (m, b) => {
     const p = db.projects.find((x) => x.reports.some((r) => r.reportId === m[1]));
     const r = p?.reports.find((x) => x.reportId === m[1]);
     if (!r) throw err(404, 'NOT_FOUND', '보고서를 찾을 수 없습니다.');
@@ -678,7 +705,7 @@ const ROUTES = [
     save();
     return { documentId: doc.documentId, fileId: doc.fileId };
   }],
-  ['POST', /^\/issuer\/performance-reports\/(\d+)\/submit$/, (m) => {
+  ['POST', /^\/issuer\/performance-reports\/([\w-]+)\/submit$/, (m) => {
     const p = db.projects.find((x) => x.reports.some((r) => r.reportId === m[1]));
     const r = p?.reports.find((x) => x.reportId === m[1]);
     if (!r) throw err(404, 'NOT_FOUND', '보고서를 찾을 수 없습니다.');
@@ -689,30 +716,31 @@ const ROUTES = [
     save();
     return { reportId: r.reportId, version: r.version, status: 'SUBMITTED', submittedAt: r.submittedAt };
   }],
-  ['GET', /^\/issuer\/securities\/(\d+)\/performance-reports$/, (m) => ({ items: findProject(m[1]).reports.map(reportView) })],
-  ['GET', /^\/issuer\/securities\/(\d+)\/distribution-rounds$/, (m) => {
+  ['GET', /^\/issuer\/securities\/([\w-]+)\/performance-reports$/, (m) => ({ items: findProject(m[1]).reports.map(reportView) })],
+  ['GET', /^\/issuer\/securities\/([\w-]+)\/distribution-rounds$/, (m) => {
     const d = distribution(findProject(m[1]));
     return { items: d ? [d] : [] };
   }],
-  ['POST', /^\/issuer\/distribution-rounds\/(\d+)\/payment-requests$/, (m, b) => {
+  ['POST', /^\/issuer\/distribution-rounds\/([\w-]+)\/payment-requests$/, (m, b) => {
     const p = findProject(m[1]);
     if (p.paymentRequest?.status === 'NOT_REQUIRED') throw err(409, 'ZERO_DISTRIBUTION', '분배금이 0원인 회차는 지급 요청이 필요하지 않습니다. 정상 완료로 처리되었습니다.');
     if (p.paymentRequest) throw err(409, 'DUPLICATE_PAYMENT_REQUEST', '이미 지급을 요청한 분배입니다.');
     if (!p.round || p.round.status !== 'CONFIRMED') throw err(409, 'ROUND_NOT_CONFIRMED', '분배금이 확정된 뒤에 지급을 요청할 수 있습니다.');
-    if (b?.fundingConfirmed !== true) throw err(422, 'VALIDATION', '지급 재원 확보를 확인해 주세요.');
-    p.paymentRequest = { requestId: '1', status: 'REQUESTED' };
-    p.round.status = 'PAYMENT_PENDING';
+    if (b?.expectedVersion == null || b.expectedVersion === '') throw err(400, 'VALIDATION', 'expectedVersion 이 필요합니다.');
+    if (Number(b.expectedVersion) !== (p.round.version ?? 1)) throw err(409, 'ROUND_VERSION', '분배 회차 정보가 바뀌었습니다. 화면을 새로고침한 뒤 다시 요청해 주세요.');
+    p.paymentRequest = { requestId: uuid(), status: 'REQUESTED' };
+    p.round.status = 'PAYING';
     save();
-    return p.paymentRequest;
+    return distribution(p);
   }],
-  ['GET', /^\/issuer\/securities\/(\d+)\/closure$/, (m) => {
+  ['GET', /^\/issuer\/securities\/([\w-]+)\/closure$/, (m) => {
     const c = findProject(m[1]).closure;
     if (!c) throw notReady('종료');
     return c;
   }],
 ];
 
-export async function mockHandle(method, rawPath, body, token) {
+export async function mockHandle(method, rawPath, body, token, idemKey) {
   applyDemoStage5();
   applyFullDemo();
   const [path, query] = parseQuery(rawPath);
@@ -721,10 +749,31 @@ export async function mockHandle(method, rawPath, body, token) {
   const open = route[3] === true;
   if (!open) {
     const s = db.session;
-    if (!s || s.accessToken !== token || new Date(s.expiresAt) < new Date()) {
-      throw err(401, 'UNAUTHORIZED', '로그인이 필요합니다.');
-    }
+    if (!s || s.accessToken !== token) throw new ApiError(401, 'AUTH-003', '로그인이 필요합니다.');
+    if (new Date(s.expiresAt) < new Date()) throw new ApiError(401, 'AUTH-005', '로그인이 만료되었습니다. 다시 로그인해 주세요.');
   }
   const m = path.match(route[1]);
-  return structuredClone(route[2](m, body, query)) ?? null;
+
+  // 업무 상태 변경 POST 는 Idempotency-Key 필수(로그인·로그아웃 제외).
+  // 같은 주체·경로·키·본문은 이전 결과를 반환하고, 같은 키에 본문이 다르면 409 COMMON-006.
+  const needKey = method === 'POST' && !/^\/issuer\/auth\//.test(path);
+  const bodyHash = JSON.stringify(body ?? null);
+  const idemId = `${db.company.companyId}|${method} ${route[1].source}|${path}|${idemKey}`;
+  if (needKey) {
+    if (!idemKey) throw new ApiError(400, 'COMMON-001', 'Idempotency-Key 헤더가 필요합니다.');
+    db.idem ??= {};
+    const rec = db.idem[idemId];
+    if (rec) {
+      if (rec.hash !== bodyHash) throw new ApiError(409, 'COMMON-006', '같은 요청 번호로 다른 내용이 전송되었습니다.');
+      return structuredClone(rec.result);
+    }
+  }
+  const result = structuredClone(route[2](m, body, query)) ?? null;
+  if (needKey) {
+    db.idem[idemId] = { hash: bodyHash, result, at: Date.now() };
+    const keys = Object.keys(db.idem);
+    if (keys.length > 200) for (const k of keys.slice(0, keys.length - 200)) delete db.idem[k];
+    save();
+  }
+  return result;
 }

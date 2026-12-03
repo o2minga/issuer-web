@@ -1,6 +1,6 @@
-import { api, session } from './api.js?v=s27';
+import { api, session } from './api.js?v=s28';
 import { CONFIG } from './config.js';
-import { sim, resetDemo, removeProject } from './mock.js?v=s27';
+import { sim, resetDemo, removeProject } from './mock.js?v=s28';
 import { esc, won, qty, dt, day, group, isDigits, rateToPct, pctToRate, isPct, toIsoKst } from './util.js';
 
 const app = document.getElementById('app');
@@ -9,17 +9,18 @@ const state = { company: null, simMin: false, eventPage: 0 };
 /* ---------- 공통 ---------- */
 const ST = {
   company: { SUBMITTED: ['등록 대기', 'warn'], PENDING: ['등록 대기', 'warn'], APPROVED: ['승인', 'ok'], REJECTED: ['반려', 'red'] },
-  review: { NONE: ['미신청', 'gray'], SUBMITTED: ['제출', 'blue'], RECEIVED: ['접수', 'blue'], IN_REVIEW: ['검토 중', 'blue'], UNDER_REVIEW: ['검토 중', 'blue'], APPROVED: ['승인', 'ok'], REJECTED: ['반려', 'red'] },
-  application: { SUBMITTED: ['신청 완료', 'blue'], RECEIVED: ['접수', 'ok'], ON_HOLD: ['보류', 'warn'] },
-  contract: { DRAFT: ['작성 중', 'gray'], OFFERED: ['계약안 제시', 'blue'], CONCLUDED: ['체결', 'ok'] },
-  offering: { PREPARING: ['준비', 'gray'], OPEN: ['청약 진행', 'blue'], CLOSED: ['마감', 'warn'], SUCCEEDED: ['모집 성립', 'ok'], FAILED: ['모집 취소', 'red'] },
-  security: { PREPARING: ['준비', 'gray'], ISSUING: ['발행 중', 'blue'], ISSUED: ['발행 완료', 'ok'], CLOSING: ['종료 대기', 'warn'], CLOSED: ['종료', 'gray'] },
-  trading: { NOT_TRADABLE: ['거래 불가', 'gray'], TRADABLE: ['거래 가능', 'ok'], RESTRICTED: ['거래 제한', 'red'] },
-  round: { DRAFT: ['준비', 'gray'], CONFIRMED: ['분배 확정', 'blue'], PAYMENT_PENDING: ['지급 대기', 'warn'], PARTIALLY_PAID: ['부분 완료', 'warn'], PARTIAL: ['부분 완료', 'warn'], PAID: ['지급 완료', 'ok'], FAILED: ['지급 실패', 'red'] },
-  report: { DRAFT: ['작성 중', 'gray'], SUBMITTED: ['검토 중', 'blue'], CONFIRMED: ['확정', 'ok'], REJECTED: ['반려', 'red'] },
-  closure: { CLOSING: ['종료 대기', 'warn'], PROCESSING: ['처리 중', 'blue'], MISMATCH: ['불일치', 'red'], MISMATCHED: ['불일치', 'red'], CLOSED: ['종료 확정', 'ok'] },
-  recon: { NONE: ['대기', 'gray'], PENDING: ['대사 대기', 'warn'], MATCHED: ['일치', 'ok'], MISMATCH: ['불일치', 'red'] },
-  step: { REQUESTED: ['요청', 'blue'], PROCESSING: ['처리 중', 'blue'], APPROVED: ['승인', 'ok'], FAILED: ['실패', 'red'], RECORDED: ['기재 완료', 'ok'], MATCHED: ['일치', 'ok'], MISMATCH: ['불일치', 'red'], ISSUED: ['발행 확정', 'ok'], PENDING: ['대기', 'warn'], PARTIALLY_PAID: ['부분 완료', 'warn'], PARTIAL: ['부분 완료', 'warn'], PAID: ['지급 완료', 'ok'] },
+  review: { NONE: ['미신청', 'gray'], RECEIVED: ['접수', 'blue'], UNDER_REVIEW: ['검토 중', 'blue'], SUPPLEMENT_REQUIRED: ['보완 요청', 'warn'], APPROVED: ['승인', 'ok'], REJECTED: ['반려', 'red'], SUBMITTED: ['제출', 'blue'] },
+  application: { SUBMITTED: ['신청 완료', 'blue'], UNDER_REVIEW: ['검토 중', 'blue'], APPROVED: ['승인', 'ok'], REJECTED: ['반려', 'red'] },
+  contract: { PROPOSED: ['계약안 제시', 'blue'], ACCEPTED: ['체결', 'ok'], SUPERSEDED: ['새 버전으로 대체', 'gray'] },
+  offering: { DRAFT: ['준비', 'gray'], FILING_PENDING: ['신고 대기', 'gray'], FILING_APPROVED: ['신고 승인', 'gray'], PUBLISHED: ['공모 공개', 'blue'], OPEN: ['청약 진행', 'blue'], CLOSED: ['마감', 'warn'], ALLOCATED: ['배정 완료', 'ok'], PAYMENT_CONFIRMED: ['납입 확정', 'ok'], COMPLETED: ['공모 완료', 'ok'], CANCELLED: ['모집 취소', 'red'] },
+  allocation: { PENDING: ['대기', 'gray'], PROCESSING: ['처리 중', 'blue'], CONFIRMED: ['모집 성립', 'ok'], FAILED: ['모집 취소', 'red'] },
+  security: { PREPARING: ['준비', 'gray'], READY_FOR_ISSUANCE: ['발행 준비 완료', 'blue'], ISSUING: ['발행 중', 'blue'], ISSUED: ['발행 완료', 'ok'], CLOSING: ['종료 대기', 'warn'], REDEEMING: ['권리 소멸 중', 'warn'], EXTINGUISHED: ['종료', 'gray'], CANCELLED: ['발행 취소', 'red'] },
+  trading: { NOT_OPEN: ['거래 전', 'gray'], OPEN: ['거래 가능', 'ok'], SUSPENDED: ['거래 정지', 'red'], CLOSED: ['거래 종료', 'gray'] },
+  round: { PENDING: ['준비', 'gray'], CALCULATED: ['산정 완료', 'blue'], CONFIRMED: ['분배 확정', 'blue'], PAYING: ['지급 처리 중', 'warn'], COMPLETED: ['지급 완료', 'ok'], ON_HOLD: ['보류', 'red'] },
+  report: { DRAFT: ['작성 중', 'gray'], SUBMITTED: ['검토 중', 'blue'], UNDER_REVIEW: ['검토 중', 'blue'], APPROVED: ['확정', 'ok'], REJECTED: ['반려', 'red'] },
+  closure: { PREPARING: ['종료 대기', 'warn'], BLOCKED: ['미결 해소 대기', 'warn'], PAUSING: ['거래 정지 중', 'blue'], WAITING_APPROVAL: ['승인 대기', 'blue'], REDEEMING: ['권리 소멸 중', 'blue'], RECONCILING: ['최종 대사 중', 'blue'], COMPLETED: ['종료 확정', 'ok'], FAILED: ['처리 실패', 'red'] },
+  recon: { NONE: ['대기', 'gray'], PENDING: ['대사 대기', 'warn'], APPLYING: ['반영 중', 'blue'], APPLIED: ['일치', 'ok'], FAILED: ['반영 실패', 'red'], MISMATCH: ['불일치', 'red'] },
+  step: { REQUESTED: ['요청', 'blue'], PROCESSING: ['처리 중', 'blue'], WAITING_APPROVAL: ['승인 대기', 'blue'], RECONCILING: ['대사 중', 'blue'], APPROVED: ['승인', 'ok'], FAILED: ['실패', 'red'], ON_HOLD: ['보류', 'red'], RECORDED: ['기재 완료', 'ok'], APPLIED: ['일치', 'ok'], MISMATCH: ['불일치', 'red'], COMPLETED: ['발행 확정', 'ok'], PENDING: ['대기', 'warn'], PAID: ['지급 완료', 'ok'] },
 };
 const badge = (map, key) => {
   const [label, color] = ST[map]?.[key] ?? [key ?? '-', 'gray'];
@@ -77,6 +78,7 @@ async function tryGet(path) {
   }
 }
 
+const UNIT_PRICE = 10000; // 좌당 발행 단가(원)
 const DOC_TYPES = { BUSINESS_PLAN: '사업계획서', INVESTMENT_PLAN: '투자계획서', ETC: '기타 증빙' };
 const REPORT_DOC_TYPES = { SALES_PROOF: '매출 증빙', COST_PROOF: '비용 증빙', ETC: '기타 증빙' };
 const ALLOWED_EXT = ['pdf', 'png', 'jpg', 'jpeg', 'xlsx', 'docx'];
@@ -100,6 +102,7 @@ const SIDE_ICONS = {
   coin: SI('<circle cx="12" cy="12" r="8.5"/><path d="M8.5 9l3.5 4 3.5-4M8.5 13.2h7M12 13v3.5M8.5 11.2h7"/>'),
   swap: SI('<path d="M5 8.5h13.5M15 5l3.5 3.5L15 12"/><path d="M19 15.5H5.5M9 12l-3.5 3.5L9 19"/>'),
   leaf: SI('<path d="M5 19c0-7.5 4.5-13 14-14 0 9.5-5.5 14-13 14"/><path d="M5 19c2-4 5-7 9-9"/>'),
+  lock: SI('<rect x="5" y="10.5" width="14" height="9.5" rx="1.5"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/><path d="M12 14.5v2"/>'),
 };
 function sidebar() {
   const pid = state.nav?.pid ?? state.projects?.[0]?.projectId ?? null;
@@ -129,9 +132,9 @@ function sidebar() {
       : `<span class="ap-item off" title="사업을 먼저 등록해 주세요"><i>${icon}</i><span>${label}</span></span>`;
   };
   const all = state.projects ?? [];
-  const liveP = all.filter((x) => ['ISSUED', 'CLOSING'].includes(x.lifecycleStatus));
-  const doneP = all.filter((x) => x.lifecycleStatus === 'CLOSED');
-  const prepP = all.filter((x) => !['ISSUED', 'CLOSING', 'CLOSED'].includes(x.lifecycleStatus));
+  const liveP = all.filter((x) => ['ISSUED', 'CLOSING', 'REDEEMING'].includes(x.lifecycleStatus));
+  const doneP = all.filter((x) => x.lifecycleStatus === 'EXTINGUISHED');
+  const prepP = all.filter((x) => !['ISSUED', 'CLOSING', 'REDEEMING', 'EXTINGUISHED'].includes(x.lifecycleStatus));
   const items = [
     { g: '진행 중인 사업', c: 'live', list: [...liveP.map((x) => [String(x.projectId), x.name]), ['ex:live', 'WattON Charge 1.0']] },
     { g: '준비 중인 사업', c: 'prep', list: prepP.map((x) => [String(x.projectId), x.name]) },
@@ -223,6 +226,8 @@ async function route() {
   }
   try {
     if (!state.company) state.company = await api.get('/issuer/me/company');
+    // 사이드바 사업 선택 목록: 새로고침·직접 진입 시에도 항상 채워 둔다
+    if (!state.projects) state.projects = (await api.get('/issuer/projects?page=0&size=20')).items;
     let m;
     if (hash === '#/' || hash === '') await homeView();
     else if (hash === '#/history/pilot') historyView();
@@ -236,10 +241,10 @@ async function route() {
     else if (hash === '#/live/info') liveInfoView();
     else if ((m = hash.match(/^#\/notices(?:\/(\d+))?$/))) noticesView(m[1]);
     else if (hash === '#/support') supportView();
-    else if ((m = hash.match(/^#\/prep\/(\d+)$/))) await prepView(m[1]);
+    else if ((m = hash.match(/^#\/prep\/([\w-]+)$/))) await prepView(m[1]);
     else if (hash === '#/projects') await projectsView();
     else if (hash === '#/projects/new') newProjectView();
-    else if ((m = hash.match(/^#\/projects\/(\d+)(?:\/(\w+))?$/))) await detailView(m[1], m[2] ?? 'overview');
+    else if ((m = hash.match(/^#\/projects\/([\w-]+)(?:\/(\w+))?$/))) await detailView(m[1], m[2] ?? 'overview');
     else location.hash = '#/';
   } catch (e) {
     fail(e);
@@ -514,13 +519,16 @@ const forms = {
     const btn = f.querySelector('button[type=submit]');
     await locked(btn, async () => {
       const r = await api.post('/issuer/projects', {
-        name: val('name'), description: val('description'),
-        totalCost: num('totalCost'), targetAmount: num('targetAmount'),
+        // 명세 필수 필드
+        companyId: state.company.companyId, name: val('name'), summary: val('description'),
+        fundingPurpose: val('fundUsePlan'), businessCost: num('totalCost'),
+        // 공모 조건 입력(명세 외 확장 필드)
+        targetAmount: num('targetAmount'),
         expectedRevenue: num('expectedRevenue'), expectedCost: num('expectedCost'),
         startAt: toIsoKst(val('startAt')), endAt: toIsoKst(val('endAt'), true),
-        fundUsePlan: val('fundUsePlan'),
         minSuccessRate: pctToRate(val('minSuccessRate')), profitShareRate: pctToRate(val('profitShareRate')),
       });
+      state.projects = null;
       toast('사업이 등록되었습니다. 증빙서류를 첨부해 주세요.', 'ok');
       location.hash = `#/projects/${r.projectId}`;
     });
@@ -648,14 +656,14 @@ const actions = {
 
   async 'review-request'(btn) {
     await locked(btn, async () => {
-      await api.post(`/issuer/projects/${btn.dataset.pid}/review-requests`, { versionId: btn.dataset.version });
+      await api.post(`/issuer/projects/${btn.dataset.pid}/review-requests`, { documentIds: (btn.dataset.docs || '').split(',').filter(Boolean) });
       toast('사업 심사를 신청했습니다.', 'ok');
       await route();
     });
   },
   async apply(btn) {
     await locked(btn, async () => {
-      await api.post(`/issuer/projects/${btn.dataset.pid}/issuance-applications`, { reviewId: btn.dataset.review });
+      await api.post(`/issuer/projects/${btn.dataset.pid}/issuance-applications`, { reviewId: btn.dataset.review, desiredQuantity: btn.dataset.qty, desiredUnitPrice: btn.dataset.price });
       toast('발행을 신청했습니다.', 'ok');
       await route();
     });
@@ -668,11 +676,14 @@ const actions = {
     }
     await locked(btn, async () => {
       try {
-        await api.post(`/issuer/contracts/${btn.dataset.contract}/consents`, { accepted: true });
+        await api.post(`/issuer/contracts/${btn.dataset.contract}/consents`, { version: Number(btn.dataset.version) });
         toast('계약 체결에 동의했습니다.', 'ok');
       } catch (e) {
-        if (e.code !== 'ALREADY_CONSENTED') throw e;
-        toast('이미 동의한 계약입니다.');
+        // 409: 이미 동의했거나 계약 버전이 바뀐 경우 — 안내 후 최신 계약안을 다시 불러온다
+        if (e.status !== 409) throw e;
+        toast(e.message, 'error');
+        await route();
+        return;
       }
       sessionStorage.setItem(`issuer.consent.${btn.dataset.contract}`, '1');
       await route();
@@ -680,12 +691,12 @@ const actions = {
   },
   async 'payment-request'(btn) {
     const box = document.getElementById('fundBox');
-    if (!box.checked) {
+    if (box && !box.checked) {
       toast('지급 재원 확보를 확인해 주세요.', 'error');
       return;
     }
     await locked(btn, async () => {
-      await api.post(`/issuer/distribution-rounds/${btn.dataset.round}/payment-requests`, { fundingConfirmed: true });
+      await api.post(`/issuer/distribution-rounds/${btn.dataset.round}/payment-requests`, { expectedVersion: Number(btn.dataset.version) });
       toast('분배금 지급을 요청했습니다.', 'ok');
       await route();
     });
@@ -785,15 +796,16 @@ async function projectStage(x, d) {
   const get = async (path) => { try { return await api.get(path); } catch { return null; } };
 
   if (!sid) {
-    if (['SUBMITTED', 'RECEIVED', 'IN_REVIEW', 'UNDER_REVIEW'].includes(x.reviewStatus)) return ['증권사 심사 진행 중', 'blue'];
+    if (['RECEIVED', 'UNDER_REVIEW', 'SUBMITTED'].includes(x.reviewStatus)) return ['증권사 심사 진행 중', 'blue'];
     if (x.reviewStatus === 'REJECTED') return ['심사 반려 · 사유 확인 후 보완이 필요합니다', 'red'];
+    if (x.reviewStatus === 'SUPPLEMENT_REQUIRED') return ['심사 보완 요청 · 사유 확인이 필요합니다', 'warn'];
     if (x.reviewStatus === 'APPROVED') {
       const ap = (await get(`/issuer/projects/${pid}/issuance-applications`))?.issuanceApplication;
       if (!ap) return ['심사 승인 · 발행 신청이 필요합니다', 'warn'];
-      if (!ap.contractAvailable) return [ap.status === 'RECEIVED' ? '발행 신청 접수 완료 · 계약안 제시 대기' : '발행 신청 완료 · 증권사 접수 대기', 'blue'];
+      if (!ap.contractAvailable) return [ap.status === 'APPROVED' ? '발행 신청 승인 완료 · 계약안 제시 대기' : ap.status === 'REJECTED' ? '발행 신청 반려' : '발행 신청 완료 · 증권사 검토 대기', ap.status === 'REJECTED' ? 'red' : 'blue'];
       const c = await get(`/issuer/issuance-applications/${ap.applicationId}/contract`);
-      if (c?.status === 'CONCLUDED') return ['계약 체결 완료 · 증권 생성 대기', 'blue'];
-      if (c && sessionStorage.getItem(`issuer.consent.${c.contractVersionId}`) === '1') return ['계약 동의 완료 · 증권사 체결 확인 대기', 'blue'];
+      if (c?.status === 'ACCEPTED') return ['계약 체결 완료 · 증권 생성 대기', 'blue'];
+      if (c && (!!c.acceptedAt || sessionStorage.getItem(`issuer.consent.${c.contractId}`) === '1')) return ['계약 동의 완료 · 증권사 체결 확인 대기', 'blue'];
       return ['투자계약안 도착 · 계약 동의가 필요합니다', 'warn'];
     }
     const docs = new Set((d?.documents ?? []).map((t) => t.documentType));
@@ -801,8 +813,8 @@ async function projectStage(x, d) {
     return need ? [`증빙서류 첨부 필요 (${2 - need}/2)`, 'warn'] : ['서류 준비 완료 · 심사 신청이 필요합니다', 'warn'];
   }
 
-  if (x.lifecycleStatus === 'CLOSED') return ['사업 종료 완료', 'gray', 5];
-  if (x.lifecycleStatus === 'CLOSING') return ['사업 종료 대기 · 정산·대사 확인 중', 'warn', 4];
+  if (x.lifecycleStatus === 'EXTINGUISHED') return ['사업 종료 완료', 'gray', 5];
+  if (['CLOSING', 'REDEEMING'].includes(x.lifecycleStatus)) return ['사업 종료 대기 · 정산·대사 확인 중', 'warn', 4];
 
   if (x.lifecycleStatus === 'ISSUED') {
     const [rounds, reports, dist] = await Promise.all([
@@ -813,15 +825,15 @@ async function projectStage(x, d) {
     const round = rounds?.items?.[0];
     const last = reports?.items?.at(-1);
     const dr = dist?.items?.[0];
-    if (dr?.status === 'PAID' && /^0+$/.test(String(dr.investorConfirmedAmount ?? ''))) return ['분배금 0원 · 지급 없이 정상 완료', 'ok', 4];
-    if (dr?.status === 'PAID') return ['분배금 지급 완료', 'ok', 4];
-    if (dr?.status === 'PAYMENT_PENDING') return ['분배금 지급 처리 중', 'blue', 3];
+    if (dr?.status === 'COMPLETED' && /^0+$/.test(String(dr.investorConfirmedAmount ?? ''))) return ['분배금 0원 · 지급 없이 정상 완료', 'ok', 4];
+    if (dr?.status === 'COMPLETED') return ['분배금 지급 완료', 'ok', 4];
+    if (dr?.status === 'PAYING') return ['분배금 지급 처리 중', 'blue', 3];
     if (dr?.status === 'CONFIRMED' && /^0+$/.test(String(dr.investorConfirmedAmount ?? ''))) return ['분배금 0원 · 지급 없이 정상 완료', 'ok', 4];
     if (dr?.status === 'CONFIRMED') return ['분배 확정 · 지급 요청이 필요합니다', 'warn', 3];
     if (!round) return ['증권 관리 정상 · 분배 회차 등록 대기', 'ok', 0];
-    if (last?.status === 'SUBMITTED') return ['실적 증권사 검토 중', 'blue', 1];
+    if (['SUBMITTED', 'UNDER_REVIEW'].includes(last?.status)) return ['실적 증권사 검토 중', 'blue', 1];
     if (last?.status === 'REJECTED') return ['실적 반려 · 수정 후 재제출이 필요합니다', 'red', 0];
-    if (last?.status === 'CONFIRMED') return ['실적 확정 · 분배 확정 대기', 'blue', 2];
+    if (last?.status === 'APPROVED') return ['실적 확정 · 분배 확정 대기', 'blue', 2];
     return [last ? '실적 작성 중 · 제출이 필요합니다' : '실적 제출이 필요합니다', 'warn', 0];
   }
 
@@ -830,12 +842,13 @@ async function projectStage(x, d) {
     get(`/issuer/projects/${pid}/issuance`),
     get(`/issuer/projects/${pid}/funding-payout`),
   ]);
-  if (iss?.issuanceStatus === 'ISSUED' && pay?.status && pay.status !== 'PAID') return ['증권 발행 완료 · 조달금 지급 대기', 'blue'];
+  if (iss?.issuanceStatus === 'COMPLETED' && pay?.status && pay.status !== 'PAID') return ['증권 발행 완료 · 조달금 지급 대기', 'blue'];
   const os = o?.offeringStatus;
   if (os === 'OPEN') return ['청약 진행 중', 'blue'];
   if (os === 'CLOSED') return ['청약 마감 · 배정 확인 중', 'blue'];
-  if (os === 'FAILED') return ['모집 취소 · 청약금 환불 진행', 'red'];
-  if (os === 'SUCCEEDED') return ['모집 성립 · 증권 발행 진행 중', 'blue'];
+  if (os === 'CANCELLED') return ['모집 취소 · 청약금 환불 진행', 'red'];
+  if (['ALLOCATED', 'PAYMENT_CONFIRMED'].includes(os)) return ['모집 성립 · 증권 발행 진행 중', 'blue'];
+  if (os === 'COMPLETED') return ['공모 완료 · 증권 발행 확인 중', 'blue'];
   return ['증권 생성 완료 · 공모 준비 중', 'blue'];
 }
 
@@ -1085,7 +1098,6 @@ function liveHomeView() {
   app.innerHTML = layout('home', `
     <div class="lh-top">
       <div class="gp-crumb"><a href="#/">성장</a><i>›</i><a href="#/live/home">${esc(d.name)}</a><i>›</i><span>시장 현황</span></div>
-      <div class="lh-phase" aria-label="사업 단계"><span class="on">사업 운영</span><a href="#/live/profit">이익 분배</a><a href="#/live/closure">사업 종료</a></div>
     </div>
     <h1 class="lh-title">시장의 반응을 한눈에</h1>
     <p class="hs-sub">발행한 증권의 실제 체결가격과 허용된 거래 집계를 확인하세요.</p>
@@ -1222,16 +1234,16 @@ async function closureView(pid, p) {
   ]) : [{}, {}, {}, {}];
   const d0 = dist.data?.items?.[0]; const c = clo.data; const last = reps.data?.items?.at(-1);
   const zero = !!d0 && d0.investorConfirmedAmount != null && /^0+$/.test(String(d0.investorConfirmedAmount));
-  const closed = c?.closureStatus === 'CLOSED';
+  const closed = c?.status === 'COMPLETED';
   const closing = !!c && !closed;
   const mo = v.startAt && v.endAt ? monthsBetween(v.startAt, v.endAt) : null;
-  const confirmed = last?.status === 'CONFIRMED';
+  const confirmed = last?.status === 'APPROVED';
   const steps = [
-    { name: '실적 확정', state: confirmed ? 'done' : last?.status === 'SUBMITTED' ? 'now' : 'wait', date: confirmed ? ymd(d0?.confirmedAt) : '-', note: confirmed ? '증권사 검토 완료' : last?.status === 'SUBMITTED' ? '증권사 검토 중' : '실적 제출 전' },
-    { name: '분배 지급', state: d0?.status === 'PAID' ? 'done' : ['CONFIRMED', 'PAYMENT_PENDING'].includes(d0?.status) ? 'now' : 'wait', date: d0?.status === 'PAID' ? ymd(d0.confirmedAt) : '-',
-      note: d0?.status === 'PAID' ? (zero ? '분배금 0원 · 지급 없이 정상 완료' : `${won(d0.investorConfirmedAmount)} 처리`) : d0?.status === 'PAYMENT_PENDING' ? '지급 처리 중' : d0?.status === 'CONFIRMED' ? '지급 요청 필요' : '분배 확정 전' },
-    { name: '권리 소멸', state: closed ? 'done' : closing ? 'now' : 'wait', date: closed ? ymd(c.closedAt) : '-', note: closed ? '소멸 처리 완료' : closing ? '소멸 진행 중' : '종료 절차 전' },
-    { name: '최종 대사', state: closed && c.reconciliationStatus === 'MATCHED' ? 'done' : closing ? 'now' : 'wait', date: closed ? ymd(c.closedAt) : '-', note: closed ? '최종 확인 정상' : c?.reconciliationStatus === 'MISMATCH' ? '불일치 확인 중' : closing ? '대사 확인 중' : '종료 후 확인' },
+    { name: '실적 확정', state: confirmed ? 'done' : ['SUBMITTED', 'UNDER_REVIEW'].includes(last?.status) ? 'now' : 'wait', date: confirmed ? ymd(d0?.confirmedAt) : '-', note: confirmed ? '증권사 검토 완료' : ['SUBMITTED', 'UNDER_REVIEW'].includes(last?.status) ? '증권사 검토 중' : '실적 제출 전' },
+    { name: '분배 지급', state: d0?.status === 'COMPLETED' ? 'done' : ['CONFIRMED', 'PAYING'].includes(d0?.status) ? 'now' : 'wait', date: d0?.status === 'COMPLETED' ? ymd(d0.confirmedAt) : '-',
+      note: d0?.status === 'COMPLETED' ? (zero ? '분배금 0원 · 지급 없이 정상 완료' : `${won(d0.investorConfirmedAmount)} 처리`) : d0?.status === 'PAYING' ? '지급 처리 중' : d0?.status === 'CONFIRMED' ? '지급 요청 필요' : '분배 확정 전' },
+    { name: '권리 소멸', state: closed ? 'done' : closing ? 'now' : 'wait', date: closed ? ymd(c.reconciledAt) : '-', note: closed ? '소멸 처리 완료' : closing ? '소멸 진행 중' : '종료 절차 전' },
+    { name: '최종 대사', state: closed && c.reconciliationStatus === 'APPLIED' ? 'done' : closing ? 'now' : 'wait', date: closed ? ymd(c.reconciledAt) : '-', note: closed ? '최종 확인 정상' : c?.reconciliationStatus === 'MISMATCH' ? '불일치 확인 중' : closing ? '대사 확인 중' : '종료 후 확인' },
   ];
   const stats = [
     ['확정 조달금액', pay.data?.raisedAmount ? wonShort(pay.data.raisedAmount) : v.targetAmount ? wonShort(v.targetAmount) : '-'],
@@ -1244,12 +1256,12 @@ async function closureView(pid, p) {
   let cfg;
   if (closed) {
     cfg = { badge: '모든 금융 업무 완료', title: '대표님, 또 하나의 여정을<br>마치셨네요!', sub: '사업의 시작부터 마지막 금융 업무까지,<br>우리투자증권과 함께해 주셔서 감사합니다.', img: 'img/history-wibee.jpg', flowTag: '정상 종료', flowTone: '',
-      note: `종료 확인: ${dt(c.closedAt)} · 권리 소멸 및 최종 대사를 포함한 금융 업무 완료 기준` };
+      note: `종료 확인: ${dt(c.reconciledAt)} · 권리 소멸 및 최종 대사를 포함한 금융 업무 완료 기준` };
   } else if (closing) {
-    cfg = { badge: '종료 절차 진행 중', tone: 'blue', title: '종료 절차를<br>확인하고 있어요', sub: '신규 거래가 중단되었고, 미확정 거래와 미지급 건,<br>최종 대사를 증권사가 확인하고 있습니다.', img: 'img/growth-wide.jpg', flowTag: '종료 대기', flowTone: 'warn',
+    cfg = { badge: '종료 절차 진행 중', tone: 'blue', title: '종료 절차를<br>확인하고 있어요', sub: '신규 거래가 중단되었고, 미확정 거래와 미지급 건,<br>최종 대사를 증권사가 확인하고 있습니다.', img: 'img/closure-progress.png', flowTag: '종료 대기', flowTone: 'warn',
       note: '종료 확정이 아닙니다. 미확정 거래나 미완료 지급이 있으면 종료가 확정되지 않습니다.' };
   } else if (sid) {
-    cfg = { badge: '사업 운영 중', tone: 'blue', title: '사업이 순조롭게<br>이어지고 있어요', sub: '실적 제출과 이익 분배, 마지막 확인까지<br>우리투자증권이 함께합니다.', img: 'img/growth-wide.jpg', flowTag: '종료 전', flowTone: 'warn',
+    cfg = { badge: '사업 운영 중', tone: 'blue', title: '사업이 순조롭게<br>이어지고 있어요', sub: '실적 제출과 이익 분배, 마지막 확인까지<br>우리투자증권이 함께합니다.', img: 'img/closure-progress.png', flowTag: '종료 전', flowTone: 'warn',
       note: '종료 절차는 분배와 최종 정산이 끝난 뒤 증권사가 시작합니다.' };
   } else {
     cfg = { badge: '발행 전', tone: 'blue', title: '아직 종료 단계가<br>아니에요', sub: '증권 발행이 끝난 뒤 실적 제출, 이익 분배,<br>종료 절차가 차례로 이어집니다.', img: 'img/growth-wide.jpg', flowTag: '시작 전', flowTone: 'warn',
@@ -1271,11 +1283,11 @@ async function prepView(pid) {
   ]);
   const a = ap.data?.issuanceApplication;
   const contract = a?.contractAvailable ? await tryGet(`/issuer/issuance-applications/${a.applicationId}/contract`) : null;
-  const done = [true, rev.data?.status === 'APPROVED', a?.status === 'RECEIVED', contract?.data?.status === 'CONCLUDED', off.data?.offeringStatus === 'SUCCEEDED', pay.data?.status === 'PAID'];
+  const done = [true, rev.data?.status === 'APPROVED', a?.status === 'APPROVED', contract?.data?.status === 'ACCEPTED', ['ALLOCATED', 'PAYMENT_CONFIRMED', 'COMPLETED'].includes(off.data?.offeringStatus), pay.data?.status === 'PAID'];
   const names = ['사업 등록', '심사', '발행 신청', '계약 체결', '공모', '발행·조달금'];
   const notes = [
     ['사업 정보 등록 완료', ''], [rev.data?.status === 'REJECTED' ? '심사 반려' : '증권사 심사', rev.data?.status === 'APPROVED' ? '승인 완료' : p.project.status === 'DRAFT' ? '서류 첨부·심사 신청 필요' : '심사 진행 중'],
-    ['발행 신청', a ? '접수 완료' : '심사 승인 후 신청'], ['투자계약 체결', contract?.data?.status === 'CONCLUDED' ? '체결 완료' : '계약 동의 필요'],
+    ['발행 신청', a ? (a.status === 'APPROVED' ? '승인 완료' : '접수 완료') : '심사 승인 후 신청'], ['투자계약 체결', contract?.data?.status === 'ACCEPTED' ? '체결 완료' : '계약 동의 필요'],
     ['공모·청약', off.data ? '모집 성립' : '증권 생성 후 시작'], ['발행·조달금 지급', pay.data ? '지급 완료' : '공모 성립 후 진행'],
   ];
   const nowIdx = done.indexOf(false);
@@ -1330,13 +1342,13 @@ async function homeView() {
   const list = await api.get('/issuer/projects?page=0&size=20');
   state.projects = list.items;
   const c = state.company;
-  const ongoing = list.items.filter((x) => x.lifecycleStatus !== 'CLOSED');
-  const done = list.items.filter((x) => x.lifecycleStatus === 'CLOSED');
+  const ongoing = list.items.filter((x) => x.lifecycleStatus !== 'EXTINGUISHED');
+  const done = list.items.filter((x) => x.lifecycleStatus === 'EXTINGUISHED');
   const details = await Promise.all(ongoing.map(async (x) => {
     try { return await api.get(`/issuer/projects/${x.projectId}`); } catch { return null; }
   }));
   const stages = await Promise.all(ongoing.map((x, i) => projectStage(x, details[i])));
-  const isLive = (x) => ['ISSUED', 'CLOSING'].includes(x.lifecycleStatus);
+  const isLive = (x) => ['ISSUED', 'CLOSING', 'REDEEMING'].includes(x.lifecycleStatus);
   const sums = await Promise.all(ongoing.map(async (x) => {
     if (!isLive(x) || !x.securityId) return null;
     try { return await api.get(`/issuer/securities/${x.securityId}/summary`); } catch { return null; }
@@ -1350,7 +1362,7 @@ async function homeView() {
     const units = target ? group(String(BigInt(target) / 10000n)) : '-';
     const mo = v.startAt && v.endAt ? monthsBetween(v.startAt, v.endAt) : null;
     const stateLabel = x.lifecycleStatus ? (ST.security[x.lifecycleStatus]?.[0] ?? x.lifecycleStatus) : (ST.review[x.reviewStatus]?.[0] ?? '준비 중');
-    const running = ['ISSUED', 'CLOSING'].includes(x.lifecycleStatus);
+    const running = ['ISSUED', 'CLOSING', 'REDEEMING'].includes(x.lifecycleStatus);
     const stage = stages[i];
     return `<article class="gp-card">
       <div class="gp-card-top"><div><h3>${esc(x.name)}</h3><p>${esc(d0?.project?.createdAt ? day(d0.project.createdAt) + ' 등록' : '')}${v.description ? ` · ${esc(String(v.description).slice(0, 40))}…` : ''}</p></div>
@@ -1398,7 +1410,7 @@ async function homeView() {
     const target = v.targetAmount ?? null;
     return liveHtml({
       name: x.name, desc: v.description ? `${String(v.description).slice(0, 48)}…` : '발행인 사업',
-      state: x.lifecycleStatus === 'CLOSING' ? '종료 대기 · 거래 중단' : '사업 운영 중',
+      state: ['CLOSING', 'REDEEMING'].includes(x.lifecycleStatus) ? '종료 대기 · 거래 중단' : '사업 운영 중',
       target, units: sm?.issuedQuantity && sm.issuedQuantity !== '0' ? group(sm.issuedQuantity) : (target ? group(String(BigInt(target) / 10000n)) : '-'),
       mo: v.startAt && v.endAt ? monthsBetween(v.startAt, v.endAt) : null, period: `${ymd(v.startAt)} ~ ${ymd(v.endAt)}`,
       sm, stage: stages[i],
@@ -1408,7 +1420,7 @@ async function homeView() {
   const exampleLive = () => liveHtml({
     name: 'WattON Charge 1.0', example: true, desc: '우리 동네를 잇는 전기차 충전 인프라',
     state: '사업 운영 중', target: '100000000', units: '10,000', mo: 18, period: '2026-06-01 ~ 2027-11-30',
-    sm: { tradingStatus: 'TRADABLE', tradeCount: 23, tradeQuantity: '1240', tradeAmount: '12150000', activeQuantity: '10000', holderCount: 4 },
+    sm: { tradingStatus: 'OPEN', tradeCount: 23, tradeQuantity: '1240', tradeAmount: '12150000', activeQuantity: '10000', holderCount: 4 },
     stage: ['실적 제출이 필요합니다', 'warn', 0],
     tradeHref: 'href="#/" data-act="soon"', homeHref: 'href="#/live/home"',
   });
@@ -1427,7 +1439,7 @@ async function homeView() {
     ]);
     const v = pd?.data?.submittedVersion;
     const profit = dist?.data?.items?.[0]?.confirmedProfit;
-    const closed = clo?.data?.closureStatus === 'CLOSED' && clo.data.reconciliationStatus === 'MATCHED';
+    const closed = clo?.data?.status === 'COMPLETED' && clo.data.reconciliationStatus === 'APPLIED';
     return {
       projectId: x.projectId, name: x.name, target: v?.targetAmount ?? null,
       period: v?.startAt && v?.endAt ? `${ymd(v.startAt)} ~ ${ymd(v.endAt)}` : '-',
@@ -1572,15 +1584,15 @@ async function tabOverview({ pid, p, sid }) {
   const done = [
     true,
     rev?.status === 'APPROVED',
-    app_?.issuanceApplication?.status === 'RECEIVED',
+    app_?.issuanceApplication?.status === 'APPROVED',
     false,
-    off?.offeringStatus === 'SUCCEEDED',
+    ['ALLOCATED', 'PAYMENT_CONFIRMED', 'COMPLETED'].includes(off?.offeringStatus),
     pay?.status === 'PAID',
-    dist?.items?.[0]?.status === 'PAID',
-    clo?.closureStatus === 'CLOSED',
+    dist?.items?.[0]?.status === 'COMPLETED',
+    clo?.status === 'COMPLETED',
   ];
   const contract = app_?.issuanceApplication?.contractAvailable ? await tryGet(`/issuer/issuance-applications/${app_.issuanceApplication.applicationId}/contract`) : null;
-  done[3] = contract?.data?.status === 'CONCLUDED';
+  done[3] = contract?.data?.status === 'ACCEPTED';
   const names = ['사업 등록', '심사', '발행 신청', '계약 체결', '공모', '발행·조달금'];
   done.length = names.length;
   const nowIdx = done.indexOf(false);
@@ -1600,7 +1612,7 @@ async function tabOverview({ pid, p, sid }) {
 
   const submit = draft
     ? `<div class="check" style="margin-top:18px"><div style="flex:1"><b>사업 심사 신청</b><div class="muted" style="font-size:.88rem">필수 서류(${ready ? '모두 첨부됨' : '사업계획서·투자계획서'})를 갖추면 신청할 수 있습니다. 신청하면 제출 버전이 고정됩니다.</div></div>
-        <button class="btn primary" data-act="review-request" data-pid="${pid}" data-version="${esc(v.versionId)}" ${ready ? '' : 'disabled'}>심사 신청</button></div>`
+        <button class="btn primary" data-act="review-request" data-pid="${pid}" data-docs="${esc(p.documents.map((d) => d.documentId).join(','))}" ${ready ? '' : 'disabled'}>심사 신청</button></div>`
     : `<div class="callout">심사를 신청했습니다. ${esc(dt(v.submittedAt))}</div>`;
 
   return `
@@ -1625,8 +1637,9 @@ async function tabReview({ pid }) {
   if (r.missing) return `<div class="card">${empty('심사를 신청하지 않았습니다', '개요·서류 탭에서 증빙을 첨부한 뒤 심사를 신청해 주세요.')}<div class="right"><a class="btn primary" href="#/projects/${pid}/overview">개요로 이동</a></div></div>`;
   const d = r.data;
   return `<section class="card"><div class="card-head"><h2>심사·가치평가 결과</h2>${badge('review', d.status)}</div>
-    ${['SUBMITTED', 'RECEIVED', 'IN_REVIEW', 'UNDER_REVIEW'].includes(d.status) ? '<div class="callout">증권사가 심사하고 있습니다. 결과가 확정되면 이곳에 공개됩니다.</div>' : ''}
+    ${['RECEIVED', 'UNDER_REVIEW', 'SUBMITTED'].includes(d.status) ? '<div class="callout">증권사가 심사하고 있습니다. 결과가 확정되면 이곳에 공개됩니다.</div>' : ''}
     ${d.status === 'REJECTED' ? `<div class="callout red"><b>반려 사유</b><br>${esc(d.reason ?? '-')}</div>` : ''}
+    ${d.status === 'SUPPLEMENT_REQUIRED' ? `<div class="callout warn"><b>보완 요청</b><br>${esc(d.reason ?? '증권사가 보완 자료를 요청했습니다.')}</div>` : ''}
     ${kv([
       ['심사 번호', esc(d.reviewId)], ['상태', badge('review', d.status)],
       ['평가 금액', won(d.valuationAmount), 'num'], ['평가 근거', esc(d.rationale ?? '-')],
@@ -1637,7 +1650,10 @@ async function tabReview({ pid }) {
 
 const TERM_LABELS = { fundingTerms: '모집 조건', useTerms: '자금 사용', reportingTerms: '보고 조건', businessPeriod: '사업 기간', profitShareTerms: '이익 배분', extinctionTerms: '소멸 조건' };
 
-async function tabContract({ pid }) {
+async function tabContract({ pid, p }) {
+  // 희망 수량 = 목표 조달금액 ÷ 좌당 단가 (좌당 10,000원)
+  let desiredQty = '0';
+  try { desiredQty = String(BigInt(p?.submittedVersion?.targetAmount ?? 0) / BigInt(UNIT_PRICE)); } catch { /* 숫자가 아니면 0 */ }
   const rev = await tryGet(`/issuer/projects/${pid}/review`);
   const ap = (await api.get(`/issuer/projects/${pid}/issuance-applications`)).issuanceApplication;
   let apply;
@@ -1645,7 +1661,7 @@ async function tabContract({ pid }) {
     const ok = rev.data?.status === 'APPROVED';
     apply = `<section class="card"><div class="card-head"><h2>발행 신청</h2><span class="badge gray">미신청</span></div>
       ${ok ? '<p>심사가 승인되었습니다. 발행 및 계좌관리 지원을 신청해 주세요.</p>' : '<div class="callout warn">사업 심사가 승인된 뒤에 발행을 신청할 수 있습니다.</div>'}
-      <button class="btn primary" data-act="apply" data-pid="${pid}" data-review="${esc(rev.data?.reviewId ?? '')}" ${ok ? '' : 'disabled'}>발행 신청</button></section>`;
+      <button class="btn primary" data-act="apply" data-pid="${pid}" data-review="${esc(rev.data?.reviewId ?? '')}" data-qty="${esc(desiredQty)}" data-price="${UNIT_PRICE}" ${ok ? '' : 'disabled'}>발행 신청</button></section>`;
     return apply;
   }
   apply = `<section class="card"><div class="card-head"><h2>발행 신청</h2>${badge('application', ap.status)}</div>
@@ -1654,12 +1670,12 @@ async function tabContract({ pid }) {
 
   const c = (await api.get(`/issuer/issuance-applications/${ap.applicationId}/contract`));
   const terms = typeof c.terms === 'string' ? kv([['계약 내용', esc(c.terms)]]) : kv(Object.entries(c.terms ?? {}).map(([k, v]) => [TERM_LABELS[k] ?? esc(k), esc(v)]));
-  const consented = sessionStorage.getItem(`issuer.consent.${c.contractVersionId}`) === '1';
+  const consented = (!!c.acceptedAt || sessionStorage.getItem(`issuer.consent.${c.contractId}`) === '1');
   let tail;
-  if (c.status === 'CONCLUDED') tail = '<div class="callout" style="margin-top:14px">계약이 체결되었습니다.</div>';
+  if (c.status === 'ACCEPTED') tail = '<div class="callout" style="margin-top:14px">계약이 체결되었습니다.</div>';
   else if (consented) tail = '<div class="callout" style="margin-top:14px">동의를 완료했습니다. 증권사의 체결 확인을 기다리고 있습니다.</div>';
   else tail = `<label class="check"><input type="checkbox" id="consentBox"><span>계약 내용을 모두 확인했으며, 위 조건으로 계약 체결에 동의합니다. 투자 원금과 수익은 보장되지 않습니다.</span></label>
-    <button class="btn primary" data-act="consent" data-contract="${esc(c.contractVersionId)}">계약 체결 동의</button>`;
+    <button class="btn primary" data-act="consent" data-contract="${esc(c.contractId)}" data-version="${esc(c.version)}">계약 체결 동의</button>`;
   return apply + `<section class="card"><div class="card-head"><h2>투자계약안 (v${esc(c.version)})</h2>${badge('contract', c.status)}</div>${terms}${tail}</section>`;
 }
 
@@ -1684,7 +1700,7 @@ async function tabOffering({ pid, sid }) {
     <section class="card"><div class="card-head"><h2>청약 현황</h2></div>
       ${sub.data ? `<div class="metrics">${metric('유효 청약 수량', qty(sub.data.validQuantity))}${metric('유효 청약 금액', won(sub.data.validAmount))}${metric('참여자 수', `${esc(sub.data.participantCount)}명`)}${metric('경쟁률', `${esc(sub.data.competitionRate)}배`)}${metric('목표 달성률', rateToPct(sub.data.competitionRate ?? sub.data.achievementRate))}</div>
       <div class="hint muted" style="font-size:.82rem;margin-top:12px">개인 정보는 제공되지 않습니다. 경쟁률은 유효 청약 좌수 ÷ 모집 좌수(배), 달성률은 같은 비율을 %로 표시합니다. 120%처럼 100%를 넘을 수 있습니다.</div>` : empty('집계 전입니다', '청약이 시작되면 표시됩니다.')}</section>
-    <section class="card"><div class="card-head"><h2>모집 판정·배정</h2>${alloc.data ? badge('offering', alloc.data.decision) : ''}</div>
+    <section class="card"><div class="card-head"><h2>모집 판정·배정</h2>${alloc.data ? badge('allocation', alloc.data.status) : ''}</div>
       ${alloc.data ? `<div class="metrics">${metric('유효 청약', qty(alloc.data.validQuantity))}${metric('배정 수량', qty(alloc.data.allocatedQuantity))}${metric('배정 금액', won(alloc.data.allocatedAmount))}</div>
       <div class="hint muted" style="font-size:.82rem;margin-top:12px">최종 발행은 납입 정산 이후 확정됩니다.</div>` : empty('판정 전입니다', '청약 마감 후 증권사가 판정하면 표시됩니다.')}</section>
   </div>`;
@@ -1729,7 +1745,7 @@ async function tabTrading({ sid }) {
   </div>
   <section class="card" style="margin-top:16px"><div class="card-head"><h2>권리 변동 이력</h2></div>
     ${ev.items.length ? `<table class="table"><thead><tr><th>유형</th><th class="num">수량</th><th>확정 시각</th></tr></thead><tbody>${ev.items.map((e) => `<tr><td>${esc(EV[e.type] ?? e.type)}</td><td class="num">${qty(e.quantity)}</td><td>${dt(e.confirmedAt)}</td></tr>`).join('')}</tbody></table>
-      <div class="row" style="justify-content:space-between;margin-top:12px"><span class="muted">총 ${esc(ev.total)}건</span><span class="row"><button class="btn sm" data-act="events-prev" ${pageNo === 0 ? 'disabled' : ''}>이전</button><button class="btn sm" data-act="events-next" ${(pageNo + 1) * 10 >= ev.total ? 'disabled' : ''}>다음</button></span></div>`
+      <div class="row" style="justify-content:space-between;margin-top:12px"><span class="muted">총 ${esc(ev.totalCount)}건</span><span class="row"><button class="btn sm" data-act="events-prev" ${pageNo === 0 ? 'disabled' : ''}>이전</button><button class="btn sm" data-act="events-next" ${(pageNo + 1) * 10 >= ev.total ? 'disabled' : ''}>다음</button></span></div>`
       : empty('이력이 없습니다', '발행과 거래가 확정되면 표시됩니다.')}</section>`;
 }
 
@@ -1778,8 +1794,8 @@ async function tabDistribution({ sid, pid, p }) {
 
   let mode = 'none';
   if (round) {
-    if (last?.status === 'CONFIRMED') mode = 'confirmed';
-    else if (last?.status === 'SUBMITTED') mode = 'submitted';
+    if (last?.status === 'APPROVED') mode = 'confirmed';
+    else if (['SUBMITTED', 'UNDER_REVIEW'].includes(last?.status)) mode = 'submitted';
     else if (last?.status === 'REJECTED' && last.resubmittable) mode = 'rejected';
     else if (last?.status === 'REJECTED') mode = 'submitted';
     else mode = 'edit';
@@ -1848,7 +1864,7 @@ async function tabDistribution({ sid, pid, p }) {
   let distCard = '';
   if (d && (mode === 'submitted' || mode === 'confirmed')) {
     const planned = !d.confirmedAt;
-    distCard = `<section class="dr-card"><div class="card-head"><h2>분배 예정·지급 결과</h2>${zero && ['CONFIRMED', 'PAID'].includes(d.status) ? '<span class="badge ok">정상 완료 · 지급 없음</span>' : badge('round', d.status)}</div>
+    distCard = `<section class="dr-card"><div class="card-head"><h2>분배 예정·지급 결과</h2>${zero && ['CONFIRMED', 'COMPLETED'].includes(d.status) ? '<span class="badge ok">정상 완료 · 지급 없음</span>' : badge('round', d.status)}</div>
     <div class="metrics">${metric('기준 시각', dt(d.recordAt))}${metric('대상 권리자 수', d.holderCount == null ? '-' : `${esc(d.holderCount)}명`)}</div><div class="spacer"></div>
     ${kv([
       ['예상 투자자 몫', won(d.investorPlannedAmount), 'num'], ['예상 기업 귀속액', won(d.companyPlannedAmount), 'num'],
@@ -1859,14 +1875,14 @@ async function tabDistribution({ sid, pid, p }) {
     <div class="hint muted" style="font-size:.82rem;margin-top:10px">${planned ? '예정액은 제출한 실적 기준의 예상값이에요. ' : ''}개별 권리자 정보는 제공되지 않아요. 기업 귀속액은 송금액이 아니에요. 분배금은 0원일 수 있으며 원금 상환이 아니에요.</div></section>`;
   }
   let pay = '';
-  if (zero && d && ['CONFIRMED', 'PAID'].includes(d.status)) {
+  if (zero && d && ['CONFIRMED', 'COMPLETED'].includes(d.status)) {
     pay = '<section class="dr-card"><div class="callout"><b>확정 분배금이 0원이에요.</b><br>이번 회차는 지급 요청 없이 정상 완료로 처리되며, 사업 종료 절차에도 영향을 주지 않아요. 분배금 0원은 원금 상환이나 손실 확정을 의미하지 않아요.</div></section>';
   } else if (d?.status === 'CONFIRMED') {
     pay = `<section class="dr-card"><div class="card-head"><h2>분배금 지급 요청</h2></div>
       <p>확정된 투자자 분배금은 <b>${won(d.investorConfirmedAmount)}</b>이에요. 지급 재원을 확인한 뒤 요청해 주세요. 한 번 요청하면 취소할 수 없어요.</p>
       <label class="check"><input type="checkbox" id="fundBox"><span>확정 분배금의 지급 재원을 확보했음을 확인합니다.</span></label>
-      <button class="btn primary" data-act="payment-request" data-round="${esc(d.roundId)}">지급 요청</button></section>`;
-  } else if (d?.status === 'PAYMENT_PENDING') {
+      <button class="btn primary" data-act="payment-request" data-round="${esc(d.roundId)}" data-version="${esc(d.version ?? 1)}">지급 요청</button></section>`;
+  } else if (d?.status === 'PAYING') {
     pay = '<section class="dr-card"><div class="callout">지급 요청을 접수했어요. 증권사가 모의 지급을 진행하고 있어요.</div></section>';
   }
 
@@ -1961,13 +1977,13 @@ function csHtml(m) {
 }
 
 async function tabCustody({ sid, p }) {
-  const base = { name: p.project.name, phase: p.lifecycleStatus === 'CLOSED' ? 'close' : ['ISSUED', 'CLOSING'].includes(p.lifecycleStatus) ? 'profit' : 'run' };
+  const base = { name: p.project.name, phase: p.lifecycleStatus === 'EXTINGUISHED' ? 'close' : ['ISSUED', 'CLOSING', 'REDEEMING'].includes(p.lifecycleStatus) ? 'profit' : 'run' };
   const sm = sid ? await tryGet(`/issuer/securities/${sid}/summary`) : { missing: true };
   const s = sm.data;
   if (!s || !s.issuedQuantity || s.issuedQuantity === '0') {
     return csHtml({ ...base, tone: 'gray', book: '-', ledger: '-', total: '-', transfer: '-', at: '-' });
   }
-  const tone = s.reconciliationStatus === 'MATCHED' ? 'ok' : s.reconciliationStatus === 'MISMATCH' ? 'red' : 'warn';
+  const tone = s.reconciliationStatus === 'APPLIED' ? 'ok' : s.reconciliationStatus === 'MISMATCH' ? 'red' : 'warn';
   const tc = Number(s.tradeCount); const cc = Number(s.confirmedTransferCount);
   return csHtml({
     ...base, tone, book: qty(s.bookQuantity ?? s.activeQuantity).replace('좌', ''), ledger: qty(s.ledgerQuantity ?? s.activeQuantity).replace('좌', ''),
@@ -1982,7 +1998,7 @@ const PF_RING = (pct) => {
   return `<svg class="pf-ring" viewBox="0 0 180 180" aria-hidden="true"><circle cx="90" cy="90" r="${r}" fill="none" stroke="#a9c8e4" stroke-width="22"/><circle cx="90" cy="90" r="${r}" fill="none" stroke="#0067ac" stroke-width="22" stroke-dasharray="${a.toFixed(1)} ${(c - a).toFixed(1)}" transform="rotate(-90 90 90)"/></svg>`;
 };
 const pfTop = (name, onKey) => `<div class="lh-top"><div class="gp-crumb"><a href="#/">성장</a><i>›</i><span>${esc(name)}</span></div>
-  <div class="lh-phase static" aria-label="진행 단계"><span class="${onKey === 'run' ? 'on' : ''}">사업 운영</span><span class="${onKey === 'profit' ? 'on' : ''}">이익 분배</span><span class="${onKey === 'close' ? 'on' : ''}">사업 종료</span></div></div>`;
+</div>`;
 const pfSteps = (steps) => {
   const now = steps.findIndex((x) => !x.done);
   return `<ol class="pf-steps">${steps.map((x, i) => `<li class="${x.done ? 'done' : i === now ? 'now' : ''}"><i>${x.done ? '✓' : i + 1}</i><div><b>${x.t}</b><span>${x.s}</span></div></li>`).join('')}</ol>`;
@@ -2030,29 +2046,29 @@ async function pfLoad(sid, p) {
   const pct = rateToPct(rate).replace('%', '');
   const confirmed = !!d?.confirmedAt;
   let profit = d?.confirmedProfit ?? null;
-  if (profit == null && last && ['SUBMITTED', 'CONFIRMED'].includes(last.status)) { try { profit = String(BigInt(last.actualRevenue) - BigInt(last.actualCost)); } catch { /* 무시 */ } }
+  if (profit == null && last && ['SUBMITTED', 'UNDER_REVIEW', 'APPROVED'].includes(last.status)) { try { profit = String(BigInt(last.actualRevenue) - BigInt(last.actualCost)); } catch { /* 무시 */ } }
   const inv = d?.investorConfirmedAmount ?? d?.investorPlannedAmount ?? null;
   const com = d?.companyConfirmedAmount ?? d?.companyPlannedAmount ?? null;
   const zero = !!d && d.investorConfirmedAmount != null && /^0+$/.test(String(d.investorConfirmedAmount));
-  return { d, last, c, pct, confirmed, profit, inv, com, zero, closed: c?.closureStatus === 'CLOSED', pid: p.project.projectId, name: p.project.name };
+  return { d, last, c, pct, confirmed, profit, inv, com, zero, closed: c?.status === 'COMPLETED', pid: p.project.projectId, name: p.project.name };
 }
 
 async function tabProfit({ sid, p }) {
   if (!sid) return waiting('증권');
   const x = await pfLoad(sid, p);
   const { d, last } = x;
-  const paid = d?.status === 'PAID';
+  const paid = d?.status === 'COMPLETED';
   const steps = [
-    { t: '사업 실적 확정', s: '증빙 검토에 따른 확정 손익 확인', done: last?.status === 'CONFIRMED' },
+    { t: '사업 실적 확정', s: '증빙 검토에 따른 확정 손익 확인', done: last?.status === 'APPROVED' },
     { t: '기준일 권리자 확정', s: '증권사 확인 결과에 따른 권리 확인', done: d?.holderCount != null },
     { t: '계약에 따른 분배금 산정', s: x.inv != null ? `전체 분배금 ${wonShort(x.inv)}` : '실적 확정 후 산정', done: x.confirmed },
-    { t: '지급 처리', s: paid ? (x.zero ? '지급 없이 정상 완료' : '지급 처리 완료') : d?.status === 'PAYMENT_PENDING' ? '지급 처리 중' : d?.status === 'CONFIRMED' ? '지급 요청 필요' : '분배 확정 후 진행', done: paid },
+    { t: '지급 처리', s: paid ? (x.zero ? '지급 없이 정상 완료' : '지급 처리 완료') : d?.status === 'PAYING' ? '지급 처리 중' : d?.status === 'CONFIRMED' ? '지급 요청 필요' : '분배 확정 후 진행', done: paid },
   ];
   let title; let chip; let tone; let stateText; let btn;
   if (!d) { title = '이익 분배를 준비하고 있어요'; chip = '분배 회차 전'; tone = 'gray'; stateText = '분배 회차 등록 전'; }
   else if (!x.confirmed) { title = '분배금을 산정하고 있어요'; chip = '분배 예정'; tone = 'blue'; stateText = '실적 검토 중'; }
   else if (x.zero) { title = '이번에는 분배금이 없어요'; chip = '분배금 0원'; tone = 'ok'; stateText = '정상 완료'; }
-  else { title = '함께 만든 성과, 약속한 만큼 나눠요'; chip = '분배금 산정 완료'; tone = 'ok'; stateText = paid ? '지급 완료' : d.status === 'PAYMENT_PENDING' ? '지급 처리 중' : '지급 요청 필요'; }
+  else { title = '함께 만든 성과, 약속한 만큼 나눠요'; chip = '분배금 산정 완료'; tone = 'ok'; stateText = paid ? '지급 완료' : d.status === 'PAYING' ? '지급 처리 중' : '지급 요청 필요'; }
   if (d && x.confirmed) btn = { label: d.status === 'CONFIRMED' && !x.zero ? '지급 요청하러 가기' : '지급 결과 확인', href: `#/projects/${x.pid}/payout` };
   else btn = { label: '지급은 분배 확정 후 가능해요', href: null };
   return pfProfitHtml({
@@ -2068,7 +2084,7 @@ async function tabPayout({ sid, p }) {
   if (!sid) return waiting('증권');
   const x = await pfLoad(sid, p);
   const { d } = x;
-  const paid = d?.status === 'PAID'; const pending = d?.status === 'PAYMENT_PENDING'; const need = d?.status === 'CONFIRMED' && !x.zero;
+  const paid = d?.status === 'COMPLETED'; const pending = d?.status === 'PAYING'; const need = d?.status === 'CONFIRMED' && !x.zero;
   let title; let chip; let tone;
   if (!d || !x.confirmed) { title = '아직 지급 전이에요'; chip = '지급 전'; tone = 'gray'; }
   else if (x.zero) { title = '지급 없이 정상 완료됐어요'; chip = '지급 없음'; tone = 'ok'; }
@@ -2083,7 +2099,7 @@ async function tabPayout({ sid, p }) {
   ];
   const action = need ? `<div class="pf-req"><b>분배금 지급 요청</b><p>확정된 투자자 분배금은 <b>${won(d.investorConfirmedAmount)}</b>이에요. 지급 재원을 확인한 뒤 요청해 주세요. 한 번 요청하면 취소할 수 없어요.</p>
       <label class="dr-check"><input type="checkbox" id="fundBox"><span>확정 분배금의 지급 재원을 확보했음을 확인합니다.</span></label>
-      <button class="pf-btn" data-act="payment-request" data-round="${esc(d.roundId)}">지급 요청</button></div>` : '';
+      <button class="pf-btn" data-act="payment-request" data-round="${esc(d.roundId)}" data-version="${esc(d.version ?? 1)}">지급 요청</button></div>` : '';
   const steps = [
     { t: '분배 지급 결과 확인', s: paid || x.zero ? '실제 처리 결과와 일시를 확인했어요' : '지급 처리 후 결과를 확인합니다', done: paid || x.zero },
     { t: '권리 소멸 및 최종 대사', s: x.closed ? '권리 소멸과 최종 대사가 완료됐어요' : '증권사가 후속 업무를 처리합니다', done: x.closed },
@@ -2101,11 +2117,11 @@ async function tabClosure({ sid }) {
   const c = await tryGet(`/issuer/securities/${sid}/closure`);
   if (c.missing) return `<section class="card">${empty('종료 절차 전입니다', '분배와 최종 정산이 끝나면 증권사가 종료 절차를 시작합니다.')}</section>`;
   const d = c.data;
-  return `<section class="card"><div class="card-head"><h2>최종 정산·권리 소멸</h2>${badge('closure', d.closureStatus)}</div>
-    ${d.closureStatus === 'PROCESSING' ? '<div class="callout">종료 처리 중입니다. 권리 소멸과 최종 대사가 끝나면 종료가 확정됩니다.</div>' : ''}
-    ${['MISMATCH', 'MISMATCHED'].includes(d.closureStatus) ? '<div class="callout red">최종 대사에서 불일치가 발견되었습니다. 종료가 확정되지 않았으며, 증권사가 원인을 확인하고 있습니다.</div>' : ''}
-    ${d.closureStatus === 'CLOSING' ? '<div class="callout warn">종료 대기 중입니다. 신규 거래가 중단되었고 미확정 거래·미지급 건과 대사를 확인하고 있습니다. 종료 확정이 아닙니다.</div>' : d.closureStatus === 'CLOSED' ? '<div class="callout">종료가 확정되었습니다. 유효 수량은 0이며 과거 발행·유통·분배 이력은 그대로 조회할 수 있습니다.</div>' : ''}
-    <div class="metrics">${metric('소멸 수량', qty(d.extinguishedQuantity))}${metric('잔여 유효 수량', qty(d.remainingQuantity))}${metric('대사 상태', badge('recon', d.reconciliationStatus))}${metric('종료 시각', dt(d.closedAt))}</div></section>`;
+  return `<section class="card"><div class="card-head"><h2>최종 정산·권리 소멸</h2>${badge('closure', d.status)}</div>
+    ${['PAUSING', 'WAITING_APPROVAL', 'REDEEMING', 'RECONCILING'].includes(d.status) ? '<div class="callout">종료 처리 중입니다. 권리 소멸과 최종 대사가 끝나면 종료가 확정됩니다.</div>' : ''}
+    ${['FAILED'].includes(d.status) || d.reconciliationStatus === 'MISMATCH' ? '<div class="callout red">최종 대사에서 불일치가 발견되었습니다. 종료가 확정되지 않았으며, 증권사가 원인을 확인하고 있습니다.</div>' : ''}
+    ${['PREPARING', 'BLOCKED'].includes(d.status) ? '<div class="callout warn">종료 대기 중입니다. 신규 거래가 중단되었고 미확정 거래·미지급 건과 대사를 확인하고 있습니다. 종료 확정이 아닙니다.</div>' : d.status === 'COMPLETED' ? '<div class="callout">종료가 확정되었습니다. 유효 수량은 0이며 과거 발행·유통·분배 이력은 그대로 조회할 수 있습니다.</div>' : ''}
+    <div class="metrics">${metric('소멸 수량', qty(d.extinguishedQuantity))}${metric('잔여 유효 수량', qty(d.outstandingQuantity))}${metric('대사 상태', badge('recon', d.reconciliationStatus))}${metric('종료 시각', dt(d.reconciledAt))}</div></section>`;
 }
 
 route();
