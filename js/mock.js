@@ -193,8 +193,7 @@ const STEPS = [
       Object.assign(p.review, {
         status: 'APPROVED',
         reason: null,
-        valuationAmount: '120000000',
-        rationale: '모의 평가: 유사 사업 비교 방식',
+        valuation: { valuationId: uuid(), estimatedValue: '120000000', status: 'COMPLETED', summary: '모의 평가: 유사 사업 비교 방식' },
         approvedAmount: '100000000',
         decidedAt: now(),
       });
@@ -618,6 +617,12 @@ const ROUTES = [
     save();
     return { reviewId: r.reviewId, status: r.status };
   }],
+  // CEO-008: 증권사가 기록한 모의 가치평가. 공개 확정된 결과만 내려준다(심사 승인 전에는 빈 목록)
+  ['GET', /^\/issuer\/projects\/([\w-]+)\/valuations$/, (m, b, q) => {
+    const p = findProject(m[1]);
+    const v = p.review?.status === 'APPROVED' ? p.review.valuation : null;
+    return page(v ? [v] : [], q);
+  }],
   ['GET', /^\/issuer\/projects\/([\w-]+)\/review$/, (m) => {
     const p = findProject(m[1]);
     const r = p.review;
@@ -625,8 +630,6 @@ const ROUTES = [
     const open = r.status === 'APPROVED' || r.status === 'REJECTED';
     return {
       reviewId: r.reviewId, status: r.status, reason: r.reason ?? null, decidedAt: r.decidedAt ?? null,
-      valuationAmount: open ? r.valuationAmount ?? null : null,
-      rationale: open ? r.rationale ?? null : null,
       approvedAmount: open ? r.approvedAmount ?? null : null,
     };
   }],

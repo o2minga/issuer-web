@@ -17,6 +17,7 @@ const ST = {
   security: { PREPARING: ['준비', 'gray'], READY_FOR_ISSUANCE: ['발행 준비 완료', 'blue'], ISSUING: ['발행 중', 'blue'], ISSUED: ['발행 완료', 'ok'], CLOSING: ['종료 대기', 'warn'], REDEEMING: ['권리 소멸 중', 'warn'], EXTINGUISHED: ['종료', 'gray'], CANCELLED: ['발행 취소', 'red'] },
   trading: { NOT_OPEN: ['거래 전', 'gray'], OPEN: ['거래 가능', 'ok'], SUSPENDED: ['거래 정지', 'red'], CLOSED: ['거래 종료', 'gray'] },
   round: { PENDING: ['준비', 'gray'], CALCULATED: ['산정 완료', 'blue'], CONFIRMED: ['분배 확정', 'blue'], PAYING: ['지급 처리 중', 'warn'], COMPLETED: ['지급 완료', 'ok'], ON_HOLD: ['보류', 'red'] },
+  valuation: { COMPLETED: ['평가 완료', 'ok'], PUBLISHED: ['평가 완료', 'ok'], DRAFT: ['작성 중', 'gray'] },
   report: { DRAFT: ['작성 중', 'gray'], SUBMITTED: ['검토 중', 'blue'], UNDER_REVIEW: ['검토 중', 'blue'], APPROVED: ['확정', 'ok'], REJECTED: ['반려', 'red'] },
   closure: { PREPARING: ['종료 대기', 'warn'], BLOCKED: ['미결 해소 대기', 'warn'], PAUSING: ['거래 정지 중', 'blue'], WAITING_APPROVAL: ['승인 대기', 'blue'], REDEEMING: ['권리 소멸 중', 'blue'], RECONCILING: ['최종 대사 중', 'blue'], COMPLETED: ['종료 확정', 'ok'], FAILED: ['처리 실패', 'red'] },
   recon: { NONE: ['대기', 'gray'], PENDING: ['대사 대기', 'warn'], APPLYING: ['반영 중', 'blue'], APPLIED: ['일치', 'ok'], FAILED: ['반영 실패', 'red'], MISMATCH: ['불일치', 'red'] },
@@ -1667,6 +1668,10 @@ async function tabReview({ pid, p }) {
   const r = await tryGet(`/issuer/projects/${pid}/review`);
   if (r.missing) return `<div class="card">${empty('심사를 신청하지 않았습니다', '개요·서류 탭에서 증빙을 첨부한 뒤 심사를 신청해 주세요.')}<div class="right"><a class="btn primary" href="#/projects/${pid}/overview">개요로 이동</a></div></div>`;
   const d = r.data;
+  // CEO-008: 모의 가치평가는 /valuations 에서 별도로 조회한다(응답이 목록 또는 단건이어도 처리)
+  const vr = await tryGet(`/issuer/projects/${pid}/valuations`);
+  const vd = vr.data;
+  const v = (Array.isArray(vd) ? vd : vd?.items ?? (vd ? [vd] : []))[0];
   const supplement = d.status === 'SUPPLEMENT_REQUIRED' ? supplementCard(pid, p, d) : '';
   return supplement + `<section class="card"${supplement ? ' style="margin-top:16px"' : ''}><div class="card-head"><h2>심사·가치평가 결과</h2>${badge('review', d.status)}</div>
     ${['RECEIVED', 'UNDER_REVIEW', 'SUBMITTED'].includes(d.status) ? '<div class="callout">증권사가 심사하고 있습니다. 결과가 확정되면 이곳에 공개됩니다.</div>' : ''}
@@ -1674,9 +1679,11 @@ async function tabReview({ pid, p }) {
     ${d.status === 'SUPPLEMENT_REQUIRED' ? `<div class="callout warn"><b>보완 요청</b><br>${esc(d.reason ?? '증권사가 보완 자료를 요청했습니다.')}</div>` : ''}
     ${kv([
       ['심사 번호', esc(d.reviewId)], ['상태', badge('review', d.status)],
-      ['평가 금액', won(d.valuationAmount), 'num'], ['평가 근거', esc(d.rationale ?? '-')],
       ['승인 금액', won(d.approvedAmount), 'num'],
     ])}
+    ${v ? `<h3 style="margin:18px 0 8px;font-size:.95rem">모의 가치평가 ${badge('valuation', v.status)}</h3>${kv([
+      ['평가 금액', v.estimatedValue != null ? won(v.estimatedValue) : '-', 'num'], ['평가 요약', esc(v.summary ?? '-')],
+    ])}` : ''}
     <div class="hint muted" style="font-size:.82rem;margin-top:8px">공개 확정된 결과만 표시됩니다. 내부 평가와 직원 메모는 제공되지 않습니다.</div></section>`;
 }
 
