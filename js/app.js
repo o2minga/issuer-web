@@ -1741,10 +1741,11 @@ async function tabContract({ pid, p }) {
 
 async function tabOffering({ pid, sid }) {
   if (!sid) return waiting('공모');
-  const [o, sub, alloc] = await Promise.all([
+  const [o, sub, alloc, tr] = await Promise.all([
     tryGet(`/issuer/projects/${pid}/offering`),
     tryGet(`/issuer/offerings/${sid}/subscription-summary`),
     tryGet(`/issuer/offerings/${sid}/allocation-summary`),
+    tryGet(`/issuer/offerings/${sid}/subscription-trends?granularity=DAY`),
   ]);
   const t = o.data?.terms;
   return `
@@ -1763,7 +1764,32 @@ async function tabOffering({ pid, sid }) {
     <section class="card"><div class="card-head"><h2>모집 판정·배정</h2>${alloc.data ? badge('allocation', alloc.data.status) : ''}</div>
       ${alloc.data ? `<div class="metrics">${metric('유효 청약', qty(alloc.data.validQuantity))}${metric('배정 수량', qty(alloc.data.allocatedQuantity))}${metric('배정 금액', won(alloc.data.allocatedAmount))}</div>
       <div class="hint muted" style="font-size:.82rem;margin-top:12px">최종 발행은 납입 정산 이후 확정됩니다.</div>` : empty('판정 전입니다', '청약 마감 후 증권사가 판정하면 표시됩니다.')}</section>
-  </div>`;
+  </div>
+  ${trendCard(tr.data)}`;
+}
+
+/* CEO-013: 시간대별 누적 청약 추이(개인별 데이터 없음) */
+function trendCard(raw) {
+  const items = Array.isArray(raw) ? raw : raw?.items ?? [];
+  const head = '<div class="card-head"><h2>청약 추이</h2><span class="badge gray">일별 누적</span></div>';
+  if (!items.length) return `<section class="card" style="margin-top:16px">${head}${empty('추이 데이터가 없습니다', '청약이 시작되면 누적 추이가 표시됩니다.')}</section>`;
+  const W = 640, H = 200, L = 8, R = 8, T = 12, B = 8;
+  const max = Math.max(...items.map((x) => Number(x.cumulativeAmount)), 1);
+  const x = (i) => L + (items.length === 1 ? (W - L - R) / 2 : (i * (W - L - R)) / (items.length - 1));
+  const y = (v) => T + (H - T - B) * (1 - Number(v) / max);
+  const pts = items.map((it, i) => `${x(i).toFixed(1)},${y(it.cumulativeAmount).toFixed(1)}`);
+  const area = `${L},${H - B} ${pts.join(' ')} ${x(items.length - 1).toFixed(1)},${H - B}`;
+  const last = items[items.length - 1];
+  const rows = items.slice(-8).reverse().map((it) => `<tr><td>${esc(dt(it.bucketAt))}</td><td class="num">${qty(it.cumulativeQuantity)}</td><td class="num">${won(it.cumulativeAmount)}</td></tr>`).join('');
+  return `<section class="card" style="margin-top:16px">${head}
+    <div class="metrics">${metric('누적 청약 수량', qty(last.cumulativeQuantity))}${metric('누적 청약 금액', won(last.cumulativeAmount))}${metric('기준 시각', esc(dt(last.bucketAt)))}</div>
+    <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;margin-top:14px" role="img" aria-label="누적 청약 금액 추이">
+      <polygon points="${area}" fill="currentColor" opacity=".08" style="color:var(--blue,#2563eb)"/>
+      <polyline points="${pts.join(' ')}" fill="none" stroke="var(--blue,#2563eb)" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+    </svg>
+    <div class="row" style="justify-content:space-between;font-size:.8rem;color:var(--muted,#6b7280)"><span>${esc(dt(items[0].bucketAt))}</span><span>최대 ${won(max)}</span><span>${esc(dt(last.bucketAt))}</span></div>
+    <table class="table" style="margin-top:12px"><thead><tr><th>시각</th><th class="num">누적 수량</th><th class="num">누적 금액</th></tr></thead><tbody>${rows}</tbody></table>
+    <div class="hint muted" style="font-size:.82rem;margin-top:8px">개인별 데이터 없이 누적 합계만 제공됩니다. 표는 최근 8개 구간입니다.</div></section>`;
 }
 
 async function tabIssuance({ pid, sid }) {

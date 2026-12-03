@@ -685,6 +685,33 @@ const ROUTES = [
     if (!o) throw notReady('청약');
     return o.subscription;
   }],
+  // CEO-013: 시간대별 누적 청약 좌수·금액(개인별 데이터 없음). granularity: HOUR | DAY(기본), from/to 로 구간 지정
+  ['GET', /^\/issuer\/offerings\/([\w-]+)\/subscription-trends$/, (m, b, q) => {
+    const o = findProject(m[1]).offering;
+    if (!o) throw notReady('청약');
+    const gran = q.granularity ?? 'DAY';
+    if (!['HOUR', 'DAY'].includes(gran)) throw err(400, 'COMMON-001', 'granularity 는 HOUR 또는 DAY 여야 합니다.');
+    const from = q.from ? new Date(q.from) : new Date(o.openAt);
+    const to = q.to ? new Date(q.to) : new Date(o.closeAt);
+    if (isNaN(from) || isNaN(to) || from > to) throw err(400, 'COMMON-001', 'from/to 기간이 올바르지 않습니다.');
+    const step = gran === 'HOUR' ? 3600e3 : 86400e3;
+    const start = new Date(o.openAt).getTime();
+    const end = new Date(o.closeAt).getTime();
+    const stop = Math.min(to.getTime(), o.offeringStatus === 'OPEN' ? Math.max(Date.now(), start + step) : end);
+    const totalQ = Number(o.subscription?.validQuantity ?? 0);
+    const totalA = Number(o.subscription?.validAmount ?? 0);
+    const items = [];
+    const span = Math.max(end - start, step);
+    for (let t = start; t <= stop && items.length < 500; t += step) {
+      if (t < from.getTime()) continue;
+      const r = Math.min(1, (t - start + step) / span);
+      const w = o.offeringStatus === 'OPEN' ? Math.min(1, r) : Math.pow(r, 0.7); // 초반에 몰리는 완만한 곡선
+      const f = o.offeringStatus === 'OPEN' ? w : (t + step >= end ? 1 : w);
+      items.push({ bucketAt: new Date(t).toISOString(), cumulativeQuantity: String(Math.round(totalQ * f)), cumulativeAmount: String(Math.round(totalA * f)) });
+    }
+    if (items.length) { const l = items[items.length - 1]; if (o.offeringStatus !== 'OPEN' && stop >= end) { l.cumulativeQuantity = String(totalQ); l.cumulativeAmount = String(totalA); } }
+    return page(items, { size: 500, ...q, page: 0 });
+  }],
   ['GET', /^\/issuer\/offerings\/([\w-]+)\/allocation-summary$/, (m) => {
     const o = findProject(m[1]).offering;
     if (!o?.allocation) throw notReady('모집 판정');
